@@ -11,6 +11,10 @@ export const isIssuingOfficial = (admin: IAdmin, application: ApplicationLocatio
   (admin.stateOfOrigin === application.stateOfOrigin && admin.lga === application.lga) ||
   admin.lga === application.lgaOfResident;
 
+// The LGA that issues the certificate: the LGA of residence for residents, otherwise the LGA of origin
+export const issuingLga = (application: Pick<IApplication, "lga" | "lgaOfResident">): string =>
+  application.lgaOfResident || application.lga;
+
 // Applications an LGA is responsible for: indigenes of that state + LGA, and residents of that LGA
 export const lgaApplicationsFilter = (state: string, lga?: string): FilterQuery<IApplication> => ({
   $or: [{ stateOfOrigin: state, lga }, { lgaOfResident: lga }],

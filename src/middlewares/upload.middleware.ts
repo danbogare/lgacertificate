@@ -26,6 +26,8 @@ export const uploadSignatureFiles: RequestHandler = upload.fields([
   { name: "secretarySignature", maxCount: 1 },
 ]);
 
+export const uploadLogoFile: RequestHandler = upload.fields([{ name: "logo", maxCount: 1 }]);
+
 type UploadedFiles = { [fieldname: string]: Express.Multer.File[] } | undefined;
 
 // Picks the first file of each field from a multer .fields() upload

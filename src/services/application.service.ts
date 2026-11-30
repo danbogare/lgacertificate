@@ -29,6 +29,7 @@ import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } fro
 import { HOME_STATE, getLgas, isValidLga, isValidState } from "../utils/states";
 import { getLgaCode } from "../utils/lga-codes";
 import {
+  issuingLga,
   isIssuingOfficial,
   isSuperAdmin,
   lgaApplicationsFilter,
@@ -216,7 +217,8 @@ export class ApplicationService implements IApplicationService {
     this.mailService.sendApplicationAwaitingApprovalEmail(
       user.email,
       `${user.firstName} ${user.lastName}`,
-      String(application._id)
+      String(application._id),
+      issuingLga(application)
     );
 
     return {
@@ -310,7 +312,12 @@ export class ApplicationService implements IApplicationService {
         return certificate;
       });
 
-      this.mailService.sendApplicationApprovedEmail(user.email, applicantName, String(application._id));
+      this.mailService.sendApplicationApprovedEmail(
+        user.email,
+        applicantName,
+        String(application._id),
+        issuingLga(application)
+      );
 
       await this.auditService.record(
         {
@@ -332,7 +339,13 @@ export class ApplicationService implements IApplicationService {
     application.rejectedBy = admin._id as any;
     await this.applicationRepository.save(application);
 
-    this.mailService.sendApplicationRejectedEmail(user.email, applicantName, String(application._id), rejectionReason);
+    this.mailService.sendApplicationRejectedEmail(
+      user.email,
+      applicantName,
+      String(application._id),
+      rejectionReason,
+      issuingLga(application)
+    );
 
     await this.auditService.record(
       {

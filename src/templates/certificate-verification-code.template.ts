@@ -1,6 +1,7 @@
+import { lgaLogoImage } from "./lga-logo.template";
 import { env } from "../config/env";
 
-export const certificateVerificationCodeTemplate = async (name: string, verificationCode: string) => {
+export const certificateVerificationCodeTemplate = async (name: string, verificationCode: string, logoUrl: string | null) => {
   const html = `
   <!DOCTYPE html>
   <html lang="en">
@@ -18,7 +19,7 @@ export const certificateVerificationCodeTemplate = async (name: string, verifica
                       <!-- Header with Ogun State Colors -->
                       <tr>
                           <td style="background: linear-gradient(135deg, #1a7f3e 0%, #0d5f2e 100%); padding: 40px 30px; text-align: center; border-radius: 8px 8px 0 0; border-top: 4px solid #d4af37;">
-                              <img src="cid:ogun_logo" alt="Ogun State Logo" style="width: 80px; height: 80px; margin-bottom: 15px; display: block; margin-left: auto; margin-right: auto;">
+                              ${lgaLogoImage(logoUrl)}
                               <h1 style="margin: 0; color: #ffffff; font-size: 28px; font-weight: 600;">Certificate Verification Code Generated!</h1>
                               <p style="margin: 10px 0 0; color: #d4af37; font-size: 14px; font-weight: 500;">Ogun State Government</p>
                           </td>

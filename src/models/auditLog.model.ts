@@ -17,6 +17,8 @@ export enum AuditAction {
   SIGNATORY_DELETED = "signatory_deleted",
   REPORT_EXPORTED = "report_exported",
   PAYMENT_SETTINGS_UPDATED = "payment_settings_updated",
+  LGA_LOGO_UPDATED = "lga_logo_updated",
+  LGA_LOGO_DELETED = "lga_logo_deleted",
 }
 
 export enum AuditTargetType {
@@ -25,6 +27,7 @@ export enum AuditTargetType {
   CERTIFICATE = "Certificate",
   SIGNATORY = "Signatory",
   PAYMENT_SETTINGS = "PaymentSettings",
+  LGA_LOGO = "LgaLogo",
 }
 
 export interface IAuditLog extends Document {

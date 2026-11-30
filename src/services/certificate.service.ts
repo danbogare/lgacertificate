@@ -17,7 +17,7 @@ import { AuditAction, AuditTargetType } from "../models/auditLog.model";
 import { IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
 import { getLgaCode, getStateCode } from "../utils/lga-codes";
-import { isIssuingOfficial, isSuperAdmin, officialLgaFilter, reviewerFieldsFor } from "../utils/admin-scope";
+import { isIssuingOfficial, issuingLga, isSuperAdmin, officialLgaFilter, reviewerFieldsFor } from "../utils/admin-scope";
 import { runInTransaction } from "../utils/transaction";
 import { splitFullNames } from "../utils/format";
 
@@ -173,13 +173,17 @@ export class CertificateService implements ICertificateService {
       return await this.certificateRepository.save(certificate, session);
     });
 
-    const user = await this.userRepository.findById(certificate.user);
+    const [user, application] = await Promise.all([
+      this.userRepository.findById(certificate.user),
+      this.applicationRepository.findById(certificate.application),
+    ]);
     if (!user) throw new NotFoundError("User not found");
 
     this.mailService.sendCertificateVerificationEmail(
       certificate.emailOfVerification as string,
       `${user.firstName} ${user.lastName}`,
-      certificate.verificationCode as string
+      certificate.verificationCode as string,
+      application ? issuingLga(application) : undefined
     );
 
     return {

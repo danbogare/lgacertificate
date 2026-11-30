@@ -11,6 +11,7 @@ import { applicationApprovedTemplate } from "../templates/application-approved.t
 import { applicationRejectedTemplate } from "../templates/application-rejected.template";
 import { certificateVerificationCodeTemplate } from "../templates/certificate-verification-code.template";
 import { applicationReportTemplate } from "../templates/application-report.template";
+import { ILgaLogoRepository } from "../repositories/lgaLogo.repository";
 
 interface IMailAttachment {
   filename: string;
@@ -41,10 +42,17 @@ export interface IMailService {
   sendForgotPasswordEmail(email: string, otp: string, name: string): void;
   sendEmailVerificationEmail(email: string, otp: string, name: string): void;
   sendAdminInviteEmail(email: string, name: string, password: string): void;
-  sendApplicationAwaitingApprovalEmail(email: string, name: string, applicationId: string): void;
-  sendApplicationApprovedEmail(email: string, name: string, applicationId: string): void;
-  sendApplicationRejectedEmail(email: string, name: string, applicationId: string, rejectionReason: string): void;
-  sendCertificateVerificationEmail(email: string, name: string, verificationCode: string): void;
+  // lga is the issuing LGA, whose logo heads the email when it has one
+  sendApplicationAwaitingApprovalEmail(email: string, name: string, applicationId: string, lga: string): void;
+  sendApplicationApprovedEmail(email: string, name: string, applicationId: string, lga: string): void;
+  sendApplicationRejectedEmail(
+    email: string,
+    name: string,
+    applicationId: string,
+    rejectionReason: string,
+    lga: string
+  ): void;
+  sendCertificateVerificationEmail(email: string, name: string, verificationCode: string, lga?: string): void;
   sendApplicationReportEmail(email: string, applications: IApplication[], fileName: string): void;
 }
 
@@ -53,7 +61,11 @@ export interface IMailService {
 export class MailService implements IMailService {
   private readonly send: MailSender;
 
-  constructor(smtpConfig: ISMTPConfig, smtp2goConfig: ISmtp2goConfig) {
+  constructor(
+    smtpConfig: ISMTPConfig,
+    smtp2goConfig: ISmtp2goConfig,
+    private readonly lgaLogoRepository: ILgaLogoRepository
+  ) {
     if (smtp2goConfig.apiKey) {
       this.send = this.createSmtp2goSender(smtp2goConfig);
     } else if (smtpConfig.host && smtpConfig.user && smtpConfig.pass) {
@@ -84,27 +96,33 @@ export class MailService implements IMailService {
     }));
   }
 
-  public sendApplicationAwaitingApprovalEmail(email: string, name: string, applicationId: string): void {
+  public sendApplicationAwaitingApprovalEmail(email: string, name: string, applicationId: string, lga: string): void {
     this.dispatch(email, "Application Awaiting Approval", async () => ({
-      html: await applicationAwaitingApprovalTemplate(name, applicationId),
+      html: await applicationAwaitingApprovalTemplate(name, applicationId, await this.findLogoUrl(lga)),
     }));
   }
 
-  public sendApplicationApprovedEmail(email: string, name: string, applicationId: string): void {
+  public sendApplicationApprovedEmail(email: string, name: string, applicationId: string, lga: string): void {
     this.dispatch(email, "Application Approved", async () => ({
-      html: await applicationApprovedTemplate(name, applicationId),
+      html: await applicationApprovedTemplate(name, applicationId, await this.findLogoUrl(lga)),
     }));
   }
 
-  public sendApplicationRejectedEmail(email: string, name: string, applicationId: string, rejectionReason: string): void {
+  public sendApplicationRejectedEmail(
+    email: string,
+    name: string,
+    applicationId: string,
+    rejectionReason: string,
+    lga: string
+  ): void {
     this.dispatch(email, "Application Rejected", async () => ({
-      html: await applicationRejectedTemplate(name, applicationId, rejectionReason),
+      html: await applicationRejectedTemplate(name, applicationId, rejectionReason, await this.findLogoUrl(lga)),
     }));
   }
 
-  public sendCertificateVerificationEmail(email: string, name: string, verificationCode: string): void {
+  public sendCertificateVerificationEmail(email: string, name: string, verificationCode: string, lga?: string): void {
     this.dispatch(email, "Cerificate Verification Code Generated", async () => ({
-      html: await certificateVerificationCodeTemplate(name, verificationCode),
+      html: await certificateVerificationCodeTemplate(name, verificationCode, await this.findLogoUrl(lga)),
     }));
   }
 
@@ -120,6 +138,17 @@ export class MailService implements IMailService {
         },
       ],
     }));
+  }
+
+  // A missing logo, or a failed lookup, only drops the logo; the email still goes out
+  private async findLogoUrl(lga?: string): Promise<string | null> {
+    if (!lga) return null;
+    try {
+      return (await this.lgaLogoRepository.findByLga(lga))?.logoUrl ?? null;
+    } catch (error) {
+      console.error(`Failed to look up the logo for ${lga}; sending the email without it:`, error);
+      return null;
+    }
   }
 
   private dispatch(to: string, subject: string, buildContent: () => Promise<IMailContent>): void {

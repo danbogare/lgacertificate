@@ -20,6 +20,7 @@ import { Signatory } from "./models/signatory.model";
 import { AuditLog } from "./models/auditLog.model";
 import { RequestDump } from "./models/requestDump.model";
 import { PaymentSettings } from "./models/paymentSettings.model";
+import { LgaLogo } from "./models/lgaLogo.model";
 import { UserRepository } from "./repositories/user.repository";
 import { AdminRepository } from "./repositories/admin.repository";
 import { ApplicationRepository } from "./repositories/application.repository";
@@ -31,6 +32,7 @@ import { SignatoryRepository } from "./repositories/signatory.repository";
 import { AuditLogRepository } from "./repositories/auditLog.repository";
 import { RequestDumpRepository } from "./repositories/requestDump.repository";
 import { PaymentSettingsRepository } from "./repositories/paymentSettings.repository";
+import { LgaLogoRepository } from "./repositories/lgaLogo.repository";
 import { CryptoService } from "./services/crypto.service";
 import { MailService } from "./services/mail.service";
 import { CloudinaryService } from "./services/storage.service";
@@ -39,6 +41,7 @@ import { FlutterwaveService } from "./services/flutterwave.service";
 import { PartnerPaymentService } from "./services/partner-payment.service";
 import { PaymentService } from "./services/payment.service";
 import { PaymentSettingsService } from "./services/payment-settings.service";
+import { LgaLogoService } from "./services/lga-logo.service";
 import { AuthService } from "./services/auth.service";
 import { AdminService } from "./services/admin.service";
 import { CertificateService } from "./services/certificate.service";
@@ -56,6 +59,7 @@ import { LocationController } from "./controllers/location.controller";
 import { PartnerController } from "./controllers/partner.controller";
 import { AuditController } from "./controllers/audit.controller";
 import { SettingsController } from "./controllers/settings.controller";
+import { LgaLogoController } from "./controllers/lga-logo.controller";
 import { AuthRouter } from "./routes/auth.route";
 import { AdminRouter } from "./routes/admin.route";
 import { ApplicationRouter } from "./routes/application.route";
@@ -64,6 +68,7 @@ import { SignatoryRouter } from "./routes/signatory.route";
 import { LocationRouter } from "./routes/location.route";
 import { PartnerRouter } from "./routes/partner.route";
 import { SettingsRouter } from "./routes/settings.route";
+import { LgaLogoRouter } from "./routes/lga-logo.route";
 
 const API_PREFIX = "/api/v1";
 // Called server-to-server by the partner, so browser-oriented checks don't apply
@@ -130,11 +135,12 @@ class App {
     const auditLogRepository = new AuditLogRepository(AuditLog);
     const requestDumpRepository = new RequestDumpRepository(RequestDump);
     const paymentSettingsRepository = new PaymentSettingsRepository(PaymentSettings);
+    const lgaLogoRepository = new LgaLogoRepository(LgaLogo);
 
     // services
     const auditService = new AuditService(auditLogRepository);
     const cryptoService = new CryptoService(env.jwtSecret, env.certificateSecret);
-    const mailService = new MailService(env.smtp, env.smtp2go);
+    const mailService = new MailService(env.smtp, env.smtp2go, lgaLogoRepository);
     const storageService = new CloudinaryService(env.cloudinary);
     const httpClient = new HttpClient(requestDumpRepository);
     const flutterwaveService = new FlutterwaveService(httpClient, env.flutterwave);
@@ -172,6 +178,7 @@ class App {
       { apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
     );
     const signatoryService = new SignatoryService(signatoryRepository, storageService, auditService);
+    const lgaLogoService = new LgaLogoService(lgaLogoRepository, storageService, auditService);
     const locationService = new LocationService();
     const webhookService = new WebhookService(
       partnerTransactionRepository,
@@ -196,6 +203,7 @@ class App {
     const partnerController = new PartnerController(webhookService, paymentService);
     const auditController = new AuditController(auditService);
     const settingsController = new SettingsController(paymentSettingsService);
+    const lgaLogoController = new LgaLogoController(lgaLogoService);
 
     // routes
     const authRouter = new AuthRouter(authController, authMiddleware);
@@ -205,6 +213,7 @@ class App {
     const locationRouter = new LocationRouter(locationController);
     const signatoryRouter = new SignatoryRouter(signatoryController, authMiddleware);
     const settingsRouter = new SettingsRouter(settingsController, authMiddleware);
+    const lgaLogoRouter = new LgaLogoRouter(lgaLogoController, authMiddleware);
     const partnerRouter = new PartnerRouter(
       partnerController,
       authMiddleware,
@@ -220,6 +229,7 @@ class App {
     this.instance.use(`${API_PREFIX}/signatory`, signatoryRouter.getRouter());
     this.instance.use(`${API_PREFIX}/partner`, partnerRouter.getRouter());
     this.instance.use(`${API_PREFIX}/settings`, settingsRouter.getRouter());
+    this.instance.use(`${API_PREFIX}/lga-logo`, lgaLogoRouter.getRouter());
   }
 
   private initialize404Handling(): void {
