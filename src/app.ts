@@ -185,7 +185,8 @@ class App {
       applicationRepository,
       certificateRepository,
       applicationService,
-      certificateService
+      certificateService,
+      partnerPaymentService
     );
 
     // middlewares

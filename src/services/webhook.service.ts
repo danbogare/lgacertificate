@@ -5,6 +5,7 @@ import { IApplicationRepository } from "../repositories/application.repository";
 import { ICertificateRepository } from "../repositories/certificate.repository";
 import { IApplicationService } from "./application.service";
 import { ICertificateService } from "./certificate.service";
+import { IPartnerPaymentService } from "./partner-payment.service";
 
 export interface IWebhookService {
   processPartnerEvent(payload: any): Promise<void>;
@@ -16,7 +17,8 @@ export class WebhookService implements IWebhookService {
     private readonly applicationRepository: IApplicationRepository,
     private readonly certificateRepository: ICertificateRepository,
     private readonly applicationService: IApplicationService,
-    private readonly certificateService: ICertificateService
+    private readonly certificateService: ICertificateService,
+    private readonly partnerPaymentService: IPartnerPaymentService
   ) {}
 
   // A transfer is matched to its transaction by the dynamic account number (stored as paymentRef) and account name.
@@ -44,13 +46,9 @@ export class WebhookService implements IWebhookService {
       return;
     }
 
-    // A short transfer must not unlock the application or verification
-    const paidAmount = Number(data.amount);
-    if (data.amount != null && !(paidAmount >= Number(transaction.amount))) {
-      console.error(
-        `Partner payment ${transaction._id} underpaid: received ${data.amount}, expected ${transaction.amount}; refund needed`
-      );
-      return;
+    // Throwing makes the partner retry later; the transaction stays open so a retry can still settle it
+    if (!(await this.isConfirmedByPartner(data))) {
+      throw new Error(`Partner could not confirm transfer ${data.referenceID} to account ${data.beneficiaryAccountNumber}`);
     }
 
     transaction.status = PaymentStatus.SUCCESS;
@@ -90,6 +88,26 @@ export class WebhookService implements IWebhookService {
       this.certificateService.applyVerificationPayment(certificate);
       await this.certificateRepository.save(certificate);
     }
+  }
+
+  // The signature proves the partner sent the event; the requery proves the money actually arrived.
+  // The docs key requery by the NIP session id while the webhook also carries referenceID, so both are tried.
+  // A record only counts if it is successful and was paid into the account we issued.
+  private async isConfirmedByPartner(data: any): Promise<boolean> {
+    const accountNumber = String(data.beneficiaryAccountNumber).trim();
+    const candidateIds = [...new Set([data.referenceID, data.sessionId].filter(Boolean).map(String))];
+
+    for (const transactionId of candidateIds) {
+      const response = await this.partnerPaymentService.requery(transactionId);
+      const record = response?.success ? response.data : undefined;
+      if (!record) continue;
+
+      return (
+        String(record.status).toUpperCase() === "SUCCESSFUL" &&
+        String(record.receiverDetails?.accountNumber ?? "").trim() === accountNumber
+      );
+    }
+    return false;
   }
 
   // Prefers the open payment on this account. A transfer that lands after its payment expired is matched to
