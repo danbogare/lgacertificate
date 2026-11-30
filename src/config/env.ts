@@ -49,6 +49,8 @@ export interface IPartnerConfig {
   apiKey: string;
   merchantId: string;
   webhookSecret: string;
+  // Partner outbound IPs allowed to call the webhook; empty allows any source
+  webhookIps: string[];
   // How long a dynamic account stays payable (the partner gives 5 hours), plus extra time for a late webhook
   paymentWindowMinutes: number;
   paymentGraceMinutes: number;
@@ -161,6 +163,10 @@ export const env: EnvConfig = {
     apiKey: process.env.PARTNER_API_KEY ?? "",
     merchantId: process.env.PARTNER_MERCHANT_ID ?? "",
     webhookSecret: process.env.PARTNER_API_SECRET ?? "",
+    webhookIps: (process.env.PARTNER_WEBHOOK_IPS ?? "")
+      .split(",")
+      .map((ip) => ip.trim())
+      .filter(Boolean),
     paymentWindowMinutes: parseNonNegative(process.env.PARTNER_PAYMENT_WINDOW_MINUTES, 300),
     paymentGraceMinutes: parseNonNegative(process.env.PARTNER_PAYMENT_GRACE_MINUTES, 2),
   },

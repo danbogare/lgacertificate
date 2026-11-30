@@ -44,6 +44,15 @@ export class WebhookService implements IWebhookService {
       return;
     }
 
+    // A short transfer must not unlock the application or verification
+    const paidAmount = Number(data.amount);
+    if (data.amount != null && !(paidAmount >= Number(transaction.amount))) {
+      console.error(
+        `Partner payment ${transaction._id} underpaid: received ${data.amount}, expected ${transaction.amount}; refund needed`
+      );
+      return;
+    }
+
     transaction.status = PaymentStatus.SUCCESS;
     transaction.metadata = {
       publishers: payload.publishers,

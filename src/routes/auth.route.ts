@@ -6,6 +6,7 @@ import { asyncHandler } from "../middlewares/async-handler.middleware";
 import { loginSchema, resetPasswordSchema, signupSchema, verifyEmailSchema } from "../validators/auth.validator";
 import { changePasswordSchema } from "../validators/admin.validator";
 import { emailSchema } from "../validators/common.validator";
+import { createAuthRateLimiter } from "../middlewares/rate-limit.middleware";
 
 // Mounted at /api/v1/auth
 export class AuthRouter {
@@ -23,22 +24,40 @@ export class AuthRouter {
   }
 
   private initializeRoutes(): void {
-    this.router.post("/signup", validate(signupSchema), asyncHandler(this.authController.signup));
-    this.router.post("/email/verify", validate(verifyEmailSchema), asyncHandler(this.authController.verifyUserEmail));
+    const authLimiter = createAuthRateLimiter();
+
+    this.router.post("/signup", authLimiter, validate(signupSchema), asyncHandler(this.authController.signup));
+    this.router.post(
+      "/email/verify",
+      authLimiter,
+      validate(verifyEmailSchema),
+      asyncHandler(this.authController.verifyUserEmail)
+    );
     this.router.post(
       "/email/request-verification",
+      authLimiter,
       asyncHandler(this.authMiddleware.requireUser),
       asyncHandler(this.authController.requestEmailVerification)
     );
-    this.router.post("/login", validate(loginSchema), asyncHandler(this.authController.login));
+    this.router.post("/login", authLimiter, validate(loginSchema), asyncHandler(this.authController.login));
     this.router.post(
       "/change-password",
       asyncHandler(this.authMiddleware.requireUser),
       validate(changePasswordSchema),
       asyncHandler(this.authController.changePassword)
     );
-    this.router.post("/forgot-password", validate(emailSchema), asyncHandler(this.authController.forgotPassword));
-    this.router.post("/reset-password", validate(resetPasswordSchema), asyncHandler(this.authController.resetPassword));
-    this.router.post("/resend-otp", validate(emailSchema), asyncHandler(this.authController.resendOTP));
+    this.router.post(
+      "/forgot-password",
+      authLimiter,
+      validate(emailSchema),
+      asyncHandler(this.authController.forgotPassword)
+    );
+    this.router.post(
+      "/reset-password",
+      authLimiter,
+      validate(resetPasswordSchema),
+      asyncHandler(this.authController.resetPassword)
+    );
+    this.router.post("/resend-otp", authLimiter, validate(emailSchema), asyncHandler(this.authController.resendOTP));
   }
 }

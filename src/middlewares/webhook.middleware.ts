@@ -4,10 +4,26 @@ import { errorResponse } from "../utils/response";
 
 export interface IWebhookMiddleware {
   verifyPartnerSignature: (req: Request, res: Response, next: NextFunction) => void;
+  allowPartnerIps: (req: Request, res: Response, next: NextFunction) => void;
 }
 
 export class WebhookMiddleware implements IWebhookMiddleware {
-  constructor(private readonly partnerSecret: string) {}
+  constructor(
+    private readonly partnerSecret: string,
+    private readonly partnerIps: string[] = []
+  ) {}
+
+  // Only the partner's known outbound IPs may deliver notifications. An empty list allows any source,
+  // leaving the signature as the only check.
+  public allowPartnerIps = (req: Request, res: Response, next: NextFunction): void => {
+    const clientIp = (req.ip ?? "").replace(/^::ffff:/, "");
+    if (this.partnerIps.length > 0 && !this.partnerIps.includes(clientIp)) {
+      console.warn(`Rejected partner webhook from unlisted IP ${clientIp}`);
+      errorResponse(res, 403, "Forbidden");
+      return;
+    }
+    next();
+  };
 
   // The partner signs the raw request body with HMAC-SHA256 using our shared secret
   public verifyPartnerSignature = (req: Request, res: Response, next: NextFunction): void => {

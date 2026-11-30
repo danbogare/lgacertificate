@@ -6,6 +6,9 @@ import { AuthMiddleware } from "./middlewares/auth.middleware";
 import { WebhookMiddleware } from "./middlewares/webhook.middleware";
 import { RequestDumpMiddleware } from "./middlewares/request-dump.middleware";
 import { rawBodySaver } from "./middlewares/raw-body.middleware";
+import { blockAutomatedClients, setSecurityHeaders } from "./middlewares/bot-protection.middleware";
+import { createRateLimiter, ScanGuard } from "./middlewares/rate-limit.middleware";
+import { requireHttps } from "./middlewares/require-https.middleware";
 import { User } from "./models/user.model";
 import { Admin } from "./models/admin.model";
 import { Application as ApplicationModel } from "./models/application.model";
@@ -58,10 +61,13 @@ import { LocationRouter } from "./routes/location.route";
 import { PartnerRouter } from "./routes/partner.route";
 
 const API_PREFIX = "/api/v1";
+// Called server-to-server by the partner, so browser-oriented checks don't apply
+const PARTNER_WEBHOOK_PATH = `${API_PREFIX}/partner/webhook`;
 
 class App {
   public readonly instance: Application;
   private readonly errorMiddleware = new ErrorMiddleware();
+  private readonly scanGuard = new ScanGuard();
 
   constructor() {
     this.instance = express();
@@ -76,6 +82,24 @@ class App {
   private initializeMiddlewares(): void {
     // Lets req.ip reflect the real client behind a load balancer, which audit logs record
     this.instance.set("trust proxy", env.trustProxy);
+    this.instance.disable("x-powered-by");
+    if (env.nodeEnv === "production") this.instance.use(requireHttps);
+    this.instance.use(setSecurityHeaders);
+    this.instance.use(this.scanGuard.rejectBanned);
+
+    // Served before the bot check so well-behaved crawlers can read it and leave
+    this.instance.get("/robots.txt", (_req: Request, res: Response) => {
+      res.type("text/plain").send("User-agent: *\nDisallow: /\n");
+    });
+
+    const apiRateLimiter = createRateLimiter({ windowMs: 60_000, max: 300 });
+    this.instance.use((req, res, next) =>
+      req.path === PARTNER_WEBHOOK_PATH ? next() : blockAutomatedClients(req, res, next)
+    );
+    this.instance.use(API_PREFIX, (req, res, next) =>
+      req.originalUrl.startsWith(PARTNER_WEBHOOK_PATH) ? next() : apiRateLimiter(req, res, next)
+    );
+
     this.instance.use(cors());
     // The raw body is kept for verifying partner webhook signatures
     this.instance.use(express.json({ verify: rawBodySaver }));
@@ -152,7 +176,7 @@ class App {
 
     // middlewares
     const authMiddleware = new AuthMiddleware(cryptoService, userRepository, adminRepository);
-    const webhookMiddleware = new WebhookMiddleware(env.partner.webhookSecret);
+    const webhookMiddleware = new WebhookMiddleware(env.partner.webhookSecret, env.partner.webhookIps);
     const requestDumpMiddleware = new RequestDumpMiddleware(requestDumpRepository);
 
     // controllers
@@ -189,7 +213,8 @@ class App {
   }
 
   private initialize404Handling(): void {
-    this.instance.use((_req: Request, res: Response) => {
+    this.instance.use((req: Request, res: Response) => {
+      this.scanGuard.recordNotFound(req);
       res.status(404).json({ message: "NOT FOUND" });
     });
   }

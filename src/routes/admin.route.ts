@@ -8,6 +8,7 @@ import { asyncHandler } from "../middlewares/async-handler.middleware";
 import { loginSchema, resetPasswordSchema } from "../validators/auth.validator";
 import { changePasswordSchema, createAdminSchema, rejectionReasonSchema } from "../validators/admin.validator";
 import { emailSchema, resendOtpSchema } from "../validators/common.validator";
+import { createAuthRateLimiter } from "../middlewares/rate-limit.middleware";
 
 // Mounted at /api/v1/admin
 export class AdminRouter {
@@ -28,20 +29,36 @@ export class AdminRouter {
 
   private initializeRoutes(): void {
     const requireAdmin = asyncHandler(this.authMiddleware.requireAdmin);
+    const authLimiter = createAuthRateLimiter();
 
     // Super admin onboards officials
     this.router.post("/signup", requireAdmin, validate(createAdminSchema), asyncHandler(this.adminController.signup));
 
-    this.router.post("/login", validate(loginSchema), asyncHandler(this.adminController.login));
+    this.router.post("/login", authLimiter, validate(loginSchema), asyncHandler(this.adminController.login));
     this.router.post(
       "/change-password",
       requireAdmin,
       validate(changePasswordSchema),
       asyncHandler(this.adminController.changePassword)
     );
-    this.router.post("/forgot-password", validate(emailSchema), asyncHandler(this.adminController.forgotPassword));
-    this.router.post("/reset-password", validate(resetPasswordSchema), asyncHandler(this.adminController.resetPassword));
-    this.router.post("/resend-otp", validate(resendOtpSchema), asyncHandler(this.adminController.resendOTP));
+    this.router.post(
+      "/forgot-password",
+      authLimiter,
+      validate(emailSchema),
+      asyncHandler(this.adminController.forgotPassword)
+    );
+    this.router.post(
+      "/reset-password",
+      authLimiter,
+      validate(resetPasswordSchema),
+      asyncHandler(this.adminController.resetPassword)
+    );
+    this.router.post(
+      "/resend-otp",
+      authLimiter,
+      validate(resendOtpSchema),
+      asyncHandler(this.adminController.resendOTP)
+    );
 
     this.router.post(
       "/application/:id",

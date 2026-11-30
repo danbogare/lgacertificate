@@ -42,13 +42,19 @@ export class HttpClient implements IHttpClient {
     headers?: AxiosRequestConfig["headers"],
     options: IRequestOptions<T> = {}
   ): Promise<T> {
+    // Payment and provider calls carry keys and money details, so never send them in the clear
+    if (!url.toLowerCase().startsWith("https://")) {
+      throw new Error(`Refusing to send ${method} request over a non-HTTPS URL`);
+    }
+
     const config: AxiosRequestConfig = {
       method,
       url,
       data: payload,
       headers,
       timeout: DEFAULT_TIMEOUT_MS,
-      maxRedirects: 5,
+      // A redirect could hand the request off to a plaintext or unexpected host
+      maxRedirects: 0,
     };
 
     // Shared by all retries of this call so they can be grouped together
