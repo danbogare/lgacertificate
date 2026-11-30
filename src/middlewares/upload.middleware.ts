@@ -1,7 +1,9 @@
 import multer from "multer";
 import { RequestHandler } from "express";
+import { BadRequestError } from "../errors/error";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "application/pdf"];
+export const MAX_UPLOAD_SIZE_MB = 5;
 
 // Files stay in memory and are streamed to Cloudinary by the services
 const upload = multer({
@@ -10,10 +12,10 @@ const upload = multer({
     if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error("Only .jpeg, .png, and .pdf files are allowed!"));
+      cb(new BadRequestError("Only JPG, PNG and PDF files are allowed"));
     }
   },
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: MAX_UPLOAD_SIZE_MB * 1024 * 1024 },
 });
 
 export const uploadApplicationFiles: RequestHandler = upload.fields([
