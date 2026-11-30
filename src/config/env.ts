@@ -35,13 +35,23 @@ export interface IFlutterwaveConfig {
   secret: string;
 }
 
-// Processing charge passed on to the payer. rate and vat are fractions (0.02 = 2%).
-// cap limits the charge before VAT, if set; vat is charged on top of the gateway's fee.
+// Processing charge passed on to the payer. percent and vatPercent are percentages (2 = 2%).
+// cap limits the charge before VAT when set; VAT is charged on top of the gateway's fee.
 export interface IProcessingChargeConfig {
-  rate: number;
+  percent: number;
   flat: number;
-  cap?: number;
-  vat: number;
+  cap: number | null;
+  vatPercent: number;
+}
+
+// Starting values for the payment settings document. Once it exists the super admin edits it
+// from the admin panel and these are no longer read.
+export interface IPaymentDefaults {
+  applicationAmount: number;
+  certificateAmount: number;
+  platformFee: number;
+  flutterwave: IProcessingChargeConfig;
+  partner: IProcessingChargeConfig;
 }
 
 export interface IPartnerConfig {
@@ -65,12 +75,7 @@ interface EnvConfig {
   jwtSecret: string;
   certificateSecret: string;
   trustProxy: number;
-  applicationAmount: number;
-  certificateAmount: number;
-  processingCharges: {
-    flutterwave: IProcessingChargeConfig;
-    partner: IProcessingChargeConfig;
-  };
+  paymentDefaults: IPaymentDefaults;
   superAdmin: ISuperAdminSeedConfig;
   smtp: ISMTPConfig;
   smtp2go: ISmtp2goConfig;
@@ -113,21 +118,21 @@ export const env: EnvConfig = {
   certificateSecret: process.env.CERTIFICATE_SECRET ?? "",
   // Number of reverse proxies in front of the app. Heroku sets DYNO and always routes through one proxy.
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY, process.env.DYNO || process.env.NODE_ENV === "production" ? 1 : 0),
-  applicationAmount: 2000,
-  certificateAmount: 500,
-  // Gateway charges are added on top of the amounts above so the payer bears them
-  processingCharges: {
+  paymentDefaults: {
+    applicationAmount: 7000,
+    certificateAmount: 1000,
+    platformFee: 10,
     flutterwave: {
-      rate: parseNonNegative(process.env.FLW_CHARGE_PERCENT, 2) / 100,
+      percent: parseNonNegative(process.env.FLW_CHARGE_PERCENT, 2),
       flat: parseNonNegative(process.env.FLW_CHARGE_FLAT, 0),
       cap: parseNonNegative(process.env.FLW_CHARGE_CAP, 2000),
-      vat: parseNonNegative(process.env.FLW_CHARGE_VAT_PERCENT, 7.5) / 100,
+      vatPercent: parseNonNegative(process.env.FLW_CHARGE_VAT_PERCENT, 7.5),
     },
     partner: {
-      rate: parseNonNegative(process.env.PARTNER_CHARGE_PERCENT, 0) / 100,
+      percent: parseNonNegative(process.env.PARTNER_CHARGE_PERCENT, 0),
       flat: parseNonNegative(process.env.PARTNER_CHARGE_FLAT, 15),
-      cap: parseNonNegative(process.env.PARTNER_CHARGE_CAP, undefined),
-      vat: parseNonNegative(process.env.PARTNER_CHARGE_VAT_PERCENT, 0) / 100,
+      cap: parseNonNegative(process.env.PARTNER_CHARGE_CAP, undefined) ?? null,
+      vatPercent: parseNonNegative(process.env.PARTNER_CHARGE_VAT_PERCENT, 0),
     },
   },
   superAdmin: {

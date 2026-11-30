@@ -10,6 +10,8 @@ import { Certificate } from "./models/certificate.model";
 import { PartnerTransactionRepository } from "./repositories/partnerTransaction.repository";
 import { CertificateRepository } from "./repositories/certificate.repository";
 import { schedulePartnerPaymentExpiry } from "./jobs/partner-payment-expiry.job";
+import { PaymentSettings } from "./models/paymentSettings.model";
+import { PaymentSettingsRepository } from "./repositories/paymentSettings.repository";
 
 async function bootstrap() {
   try {
@@ -21,6 +23,8 @@ async function bootstrap() {
       new CryptoService(env.jwtSecret, env.certificateSecret),
       env.superAdmin
     );
+    // First boot only; afterwards the super admin manages these from the admin panel
+    await new PaymentSettingsRepository(PaymentSettings).createIfMissing(env.paymentDefaults);
 
     const app = new App();
 

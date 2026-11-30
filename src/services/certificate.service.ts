@@ -22,7 +22,6 @@ import { runInTransaction } from "../utils/transaction";
 import { splitFullNames } from "../utils/format";
 
 export interface ICertificateServiceConfig {
-  verificationAmount: number;
   apiUrl: string;
   frontendUrl: string;
 }
@@ -95,7 +94,7 @@ export class CertificateService implements ICertificateService {
     const certificate = await this.findCertificateAwaitingCode(user, applicationId);
 
     const { transactionRef, amount, paymentLink } = await this.paymentService.startFlutterwaveCheckout({
-      amount: this.config.verificationAmount,
+      item: TransactionType.CERTIFICATE,
       redirectUrl: `${this.config.apiUrl}/api/v1/certificate/payment/verify`,
       title: "LGA Certificate Verification Payment",
       customer: { email: user.email, name: `${user.firstName} ${user.lastName}`, phone: user.phone },
@@ -133,7 +132,7 @@ export class CertificateService implements ICertificateService {
 
     const { accountNumber, accountName, amount, paymentData } = await this.paymentService.startPartnerCheckout(
       payer,
-      this.config.verificationAmount
+      TransactionType.CERTIFICATE
     );
 
     await runInTransaction(async (session) => {

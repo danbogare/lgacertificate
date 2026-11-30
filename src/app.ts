@@ -19,6 +19,7 @@ import { PartnerTransaction } from "./models/partnerTransaction.model";
 import { Signatory } from "./models/signatory.model";
 import { AuditLog } from "./models/auditLog.model";
 import { RequestDump } from "./models/requestDump.model";
+import { PaymentSettings } from "./models/paymentSettings.model";
 import { UserRepository } from "./repositories/user.repository";
 import { AdminRepository } from "./repositories/admin.repository";
 import { ApplicationRepository } from "./repositories/application.repository";
@@ -29,6 +30,7 @@ import { PartnerTransactionRepository } from "./repositories/partnerTransaction.
 import { SignatoryRepository } from "./repositories/signatory.repository";
 import { AuditLogRepository } from "./repositories/auditLog.repository";
 import { RequestDumpRepository } from "./repositories/requestDump.repository";
+import { PaymentSettingsRepository } from "./repositories/paymentSettings.repository";
 import { CryptoService } from "./services/crypto.service";
 import { MailService } from "./services/mail.service";
 import { CloudinaryService } from "./services/storage.service";
@@ -36,6 +38,7 @@ import { HttpClient } from "./services/http.service";
 import { FlutterwaveService } from "./services/flutterwave.service";
 import { PartnerPaymentService } from "./services/partner-payment.service";
 import { PaymentService } from "./services/payment.service";
+import { PaymentSettingsService } from "./services/payment-settings.service";
 import { AuthService } from "./services/auth.service";
 import { AdminService } from "./services/admin.service";
 import { CertificateService } from "./services/certificate.service";
@@ -52,6 +55,7 @@ import { SignatoryController } from "./controllers/signatory.controller";
 import { LocationController } from "./controllers/location.controller";
 import { PartnerController } from "./controllers/partner.controller";
 import { AuditController } from "./controllers/audit.controller";
+import { SettingsController } from "./controllers/settings.controller";
 import { AuthRouter } from "./routes/auth.route";
 import { AdminRouter } from "./routes/admin.route";
 import { ApplicationRouter } from "./routes/application.route";
@@ -59,6 +63,7 @@ import { CertificateRouter } from "./routes/certificate.route";
 import { SignatoryRouter } from "./routes/signatory.route";
 import { LocationRouter } from "./routes/location.route";
 import { PartnerRouter } from "./routes/partner.route";
+import { SettingsRouter } from "./routes/settings.route";
 
 const API_PREFIX = "/api/v1";
 // Called server-to-server by the partner, so browser-oriented checks don't apply
@@ -124,6 +129,7 @@ class App {
     const signatoryRepository = new SignatoryRepository(Signatory);
     const auditLogRepository = new AuditLogRepository(AuditLog);
     const requestDumpRepository = new RequestDumpRepository(RequestDump);
+    const paymentSettingsRepository = new PaymentSettingsRepository(PaymentSettings);
 
     // services
     const auditService = new AuditService(auditLogRepository);
@@ -133,13 +139,14 @@ class App {
     const httpClient = new HttpClient(requestDumpRepository);
     const flutterwaveService = new FlutterwaveService(httpClient, env.flutterwave);
     const partnerPaymentService = new PartnerPaymentService(httpClient, env.partner);
+    const paymentSettingsService = new PaymentSettingsService(paymentSettingsRepository, auditService);
     const paymentService = new PaymentService(
       transactionRepository,
       partnerTransactionRepository,
       flutterwaveService,
       partnerPaymentService,
       cryptoService,
-      env.processingCharges
+      paymentSettingsService
     );
     const authService = new AuthService(userRepository, applicationRepository, cryptoService, mailService);
     const adminService = new AdminService(adminRepository, cryptoService, mailService, auditService);
@@ -152,7 +159,7 @@ class App {
       cryptoService,
       mailService,
       auditService,
-      { verificationAmount: env.certificateAmount, apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
+      { apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
     );
     const applicationService = new ApplicationService(
       applicationRepository,
@@ -162,7 +169,7 @@ class App {
       storageService,
       mailService,
       auditService,
-      { applicationAmount: env.applicationAmount, apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
+      { apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
     );
     const signatoryService = new SignatoryService(signatoryRepository, storageService, auditService);
     const locationService = new LocationService();
@@ -188,6 +195,7 @@ class App {
     const locationController = new LocationController(locationService);
     const partnerController = new PartnerController(webhookService, paymentService);
     const auditController = new AuditController(auditService);
+    const settingsController = new SettingsController(paymentSettingsService);
 
     // routes
     const authRouter = new AuthRouter(authController, authMiddleware);
@@ -196,6 +204,7 @@ class App {
     const certificateRouter = new CertificateRouter(certificateController, authMiddleware);
     const locationRouter = new LocationRouter(locationController);
     const signatoryRouter = new SignatoryRouter(signatoryController, authMiddleware);
+    const settingsRouter = new SettingsRouter(settingsController, authMiddleware);
     const partnerRouter = new PartnerRouter(
       partnerController,
       authMiddleware,
@@ -210,6 +219,7 @@ class App {
     this.instance.use(API_PREFIX, locationRouter.getRouter());
     this.instance.use(`${API_PREFIX}/signatory`, signatoryRouter.getRouter());
     this.instance.use(`${API_PREFIX}/partner`, partnerRouter.getRouter());
+    this.instance.use(`${API_PREFIX}/settings`, settingsRouter.getRouter());
   }
 
   private initialize404Handling(): void {

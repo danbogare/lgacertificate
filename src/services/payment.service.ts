@@ -13,11 +13,11 @@ import { IPartnerPaymentService } from "./partner-payment.service";
 import { ICryptoService } from "./crypto.service";
 import { IPaymentRedirectQuery } from "../interfaces/payment.interface";
 import { BadRequestError, NotFoundError, PaymentProviderError } from "../errors/error";
-import { IProcessingChargeConfig } from "../config/env";
+import { IPaymentSettingsService } from "./payment-settings.service";
 
 export interface IFlutterwaveCheckout {
-  // Amount we must receive; processing charges are added on top
-  amount: number;
+  // What is being paid for; its price comes from the payment settings
+  item: TransactionType;
   redirectUrl: string;
   title: string;
   customer: { email: string; name: string; phone: string };
@@ -43,33 +43,13 @@ export interface IPartnerCheckoutResult {
   paymentData: unknown;
 }
 
-export interface IProcessingCharges {
-  flutterwave: IProcessingChargeConfig;
-  partner: IProcessingChargeConfig;
-}
-
-// Grosses up the amount so we still receive it in full after the gateway takes its cut plus VAT:
-// C = (N + flat) / (1 - rate), with rate and flat each multiplied by (1 + vat).
-// Once the charge would exceed the cap (plus VAT), the payer pays N + cap * (1 + vat).
-// Rounded up to the next naira so we never land short.
-export function addProcessingCharges(amount: number, { rate, flat, cap, vat }: IProcessingChargeConfig): number {
-  const vatMultiplier = 1 + vat;
-  const effectiveRate = rate * vatMultiplier;
-  if (effectiveRate >= 1) throw new Error("Processing charge rate must be below 100%");
-
-  const grossed = (amount + flat * vatMultiplier) / (1 - effectiveRate);
-  const maxCharge = cap === undefined ? undefined : cap * vatMultiplier;
-  const total = maxCharge !== undefined && grossed - amount > maxCharge ? amount + maxCharge : grossed;
-  return Math.ceil(total);
-}
-
 export type FlutterwaveVerification =
   | { alreadyVerified: true; transaction: ITransaction }
   | { alreadyVerified: false; transaction: ITransaction; transactionId: number; providerRef?: string };
 
 export interface IPaymentService {
   startFlutterwaveCheckout(checkout: IFlutterwaveCheckout): Promise<IFlutterwaveCheckoutResult>;
-  startPartnerCheckout(payer: IPartnerPayer, amount: number): Promise<IPartnerCheckoutResult>;
+  startPartnerCheckout(payer: IPartnerPayer, item: TransactionType): Promise<IPartnerCheckoutResult>;
   recordTransaction(data: Partial<ITransaction>, session?: ClientSession): Promise<ITransaction>;
   recordPartnerTransaction(data: Partial<IPartnerTransaction>, session?: ClientSession): Promise<IPartnerTransaction>;
   verifyFlutterwavePayment(query: IPaymentRedirectQuery): Promise<FlutterwaveVerification>;
@@ -87,12 +67,12 @@ export class PaymentService implements IPaymentService {
     private readonly flutterwaveService: IFlutterwaveService,
     private readonly partnerPaymentService: IPartnerPaymentService,
     private readonly cryptoService: ICryptoService,
-    private readonly processingCharges: IProcessingCharges
+    private readonly paymentSettingsService: IPaymentSettingsService
   ) {}
 
   public async startFlutterwaveCheckout(checkout: IFlutterwaveCheckout): Promise<IFlutterwaveCheckoutResult> {
     const transactionRef = this.cryptoService.generateTransactionRef();
-    const amount = addProcessingCharges(checkout.amount, this.processingCharges.flutterwave);
+    const amount = await this.paymentSettingsService.getTotal(checkout.item, "flutterwave");
 
     const response = await this.flutterwaveService.initializePayment({
       tx_ref: transactionRef,
@@ -113,8 +93,8 @@ export class PaymentService implements IPaymentService {
   }
 
   // The partner names the account after the payer, so each account number is what makes a payment unique
-  public async startPartnerCheckout(payer: IPartnerPayer, baseAmount: number): Promise<IPartnerCheckoutResult> {
-    const amount = addProcessingCharges(baseAmount, this.processingCharges.partner);
+  public async startPartnerCheckout(payer: IPartnerPayer, item: TransactionType): Promise<IPartnerCheckoutResult> {
+    const amount = await this.paymentSettingsService.getTotal(item, "partner");
 
     const response = await this.partnerPaymentService.createDynamicAccount({
       firstName: payer.firstName,

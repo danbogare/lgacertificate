@@ -39,7 +39,6 @@ import { formatDateTimeForFilename, isValidDateFormat, isValidEmail, splitFullNa
 import { runInTransaction } from "../utils/transaction";
 
 export interface IApplicationServiceConfig {
-  applicationAmount: number;
   apiUrl: string;
   frontendUrl: string;
 }
@@ -152,7 +151,7 @@ export class ApplicationService implements IApplicationService {
     const validated = await this.validateNewApplication(payload, uploads);
     const files = await this.uploadApplicationFiles(validated);
 
-    const checkout = await this.paymentService.startPartnerCheckout(payer, this.config.applicationAmount);
+    const checkout = await this.paymentService.startPartnerCheckout(payer, TransactionType.APPLICATION);
 
     const application = await runInTransaction(async (session) => {
       const application = await this.applicationRepository.create(
@@ -184,7 +183,7 @@ export class ApplicationService implements IApplicationService {
     const application = await this.findUnpaidApplication(user, applicationId);
     const payer = this.getPartnerPayer(application.fullNames);
 
-    const checkout = await this.paymentService.startPartnerCheckout(payer, this.config.applicationAmount);
+    const checkout = await this.paymentService.startPartnerCheckout(payer, TransactionType.APPLICATION);
 
     await runInTransaction(async (session) => {
       application.pendingPaymentLink = null;
@@ -493,7 +492,7 @@ export class ApplicationService implements IApplicationService {
 
   private async startFlutterwaveCheckout(user: IUser, fullNames: string): Promise<IFlutterwaveCheckoutResult> {
     return await this.paymentService.startFlutterwaveCheckout({
-      amount: this.config.applicationAmount,
+      item: TransactionType.APPLICATION,
       redirectUrl: `${this.config.apiUrl}/api/v1/application/payment/verify`,
       title: "LGA Certificate Application Payment",
       customer: { email: user.email, name: fullNames, phone: user.phone },
