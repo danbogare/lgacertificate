@@ -3,7 +3,13 @@ import { IAuthController } from "../controllers/auth.controller";
 import { IAuthMiddleware } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validation.middleware";
 import { asyncHandler } from "../middlewares/async-handler.middleware";
-import { loginSchema, resetPasswordSchema, signupSchema, verifyEmailSchema } from "../validators/auth.validator";
+import {
+  loginSchema,
+  resetPasswordSchema,
+  signupSchema,
+  verifyEmailSchema,
+  verifyPhoneSchema,
+} from "../validators/auth.validator";
 import { changePasswordSchema } from "../validators/admin.validator";
 import { emailSchema } from "../validators/common.validator";
 import { createAuthRateLimiter } from "../middlewares/rate-limit.middleware";
@@ -38,6 +44,19 @@ export class AuthRouter {
       authLimiter,
       asyncHandler(this.authMiddleware.requireUser),
       asyncHandler(this.authController.requestEmailVerification)
+    );
+    this.router.post(
+      "/phone/request-verification",
+      authLimiter,
+      asyncHandler(this.authMiddleware.requireUser),
+      asyncHandler(this.authController.requestPhoneVerification)
+    );
+    this.router.post(
+      "/phone/verify",
+      authLimiter,
+      asyncHandler(this.authMiddleware.requireUser),
+      validate(verifyPhoneSchema),
+      asyncHandler(this.authController.verifyUserPhone)
     );
     this.router.post("/login", authLimiter, validate(loginSchema), asyncHandler(this.authController.login));
     this.router.post(

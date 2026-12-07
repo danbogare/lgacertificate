@@ -37,7 +37,7 @@ export class AdminRouter {
     this.router.post("/login", authLimiter, validate(loginSchema), asyncHandler(this.adminController.login));
     this.router.post(
       "/change-password",
-      requireAdmin,
+      asyncHandler(this.authMiddleware.requireAdminAllowingPasswordChange),
       validate(changePasswordSchema),
       asyncHandler(this.adminController.changePassword)
     );

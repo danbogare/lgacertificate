@@ -4,6 +4,7 @@ import { IUserRepository } from "../repositories/user.repository";
 import { IApplicationRepository } from "../repositories/application.repository";
 import { ICryptoService } from "./crypto.service";
 import { IMailService } from "./mail.service";
+import { ISmsService } from "./sms.service";
 import { ISignupPayload } from "../interfaces/auth.interface";
 import {
   BadRequestError,
@@ -24,6 +25,8 @@ export interface IAuthService {
   signup(payload: ISignupPayload): Promise<IUser>;
   requestEmailVerification(user: IUser): Promise<IUser>;
   verifyEmail(email: string, otp: string): Promise<void>;
+  requestPhoneVerification(user: IUser): Promise<IUser>;
+  verifyPhone(user: IUser, otp: string): Promise<void>;
   login(email: string, password: string): Promise<IUserLoginResult>;
   forgotPassword(email: string): Promise<IUser>;
   resendOTP(email: string): Promise<IUser>;
@@ -36,7 +39,8 @@ export class AuthService implements IAuthService {
     private readonly userRepository: IUserRepository,
     private readonly applicationRepository: IApplicationRepository,
     private readonly cryptoService: ICryptoService,
-    private readonly mailService: IMailService
+    private readonly mailService: IMailService,
+    private readonly smsService: ISmsService
   ) {}
 
   public async signup(payload: ISignupPayload): Promise<IUser> {
@@ -91,6 +95,39 @@ export class AuthService implements IAuthService {
     await this.userRepository.save(user);
   }
 
+  public async requestPhoneVerification(user: IUser): Promise<IUser> {
+    if (user.phoneVerified) throw new BadRequestError("Phone number already verified");
+    // Every SMS costs money, so resends wait out the same cooldown as emailed OTPs
+    if (isWithinResendCooldown(user.verifyPhoneOTPExpire)) throw new TooManyRequestsError();
+
+    // Sent before saving so a failed SMS doesn't start the resend cooldown
+    const otp = this.cryptoService.generateOTP();
+    await this.smsService.sendPhoneVerificationCode(user.phone, otp);
+
+    user.verifyPhoneOTP = await this.cryptoService.hash(otp);
+    user.verifyPhoneOTPExpire = otpExpiryDate();
+    return await this.userRepository.save(user);
+  }
+
+  public async verifyPhone(user: IUser, otp: string): Promise<void> {
+    if (user.phoneVerified) throw new BadRequestError("Phone number already verified");
+
+    if (!user.verifyPhoneOTP || isOtpExpired(user.verifyPhoneOTPExpire)) throw new InvalidOTPError();
+
+    const isOTPMatch = await this.cryptoService.compareHash(otp, user.verifyPhoneOTP);
+
+    // A wrong guess burns the code so it can't be brute-forced
+    user.verifyPhoneOTP = undefined;
+    if (!isOTPMatch) {
+      await this.userRepository.save(user);
+      throw new InvalidOTPError();
+    }
+
+    user.phoneVerified = true;
+    user.verifyPhoneOTPExpire = undefined;
+    await this.userRepository.save(user);
+  }
+
   public async login(email: string, password: string): Promise<IUserLoginResult> {
     const user = await this.userRepository.findByEmail(email);
     if (!user) throw new InvalidCredentialError();
@@ -105,8 +142,15 @@ export class AuthService implements IAuthService {
       ApplicationStatus.PENDING_PAYMENT
     );
 
-    const { password: _password, resetPasswordExpire, resetPasswordOTP, verifyEmailOTP, ...userObj } =
-      user.toObject();
+    const {
+      password: _password,
+      resetPasswordExpire,
+      resetPasswordOTP,
+      verifyEmailOTP,
+      verifyPhoneOTP,
+      verifyPhoneOTPExpire,
+      ...userObj
+    } = user.toObject();
 
     return { token, userObj, pendingApplication: pendingApplicationCount > 0 };
   }

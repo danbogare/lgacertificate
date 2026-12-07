@@ -4,6 +4,9 @@ import { dbManager } from "./config/database";
 import { Admin } from "./models/admin.model";
 import { AdminRepository } from "./repositories/admin.repository";
 import { CryptoService } from "./services/crypto.service";
+import { MailService } from "./services/mail.service";
+import { LgaLogo } from "./models/lgaLogo.model";
+import { LgaLogoRepository } from "./repositories/lgaLogo.repository";
 import { seedSuperAdmin } from "./seeders/super-admin.seeder";
 import { PartnerTransaction } from "./models/partnerTransaction.model";
 import { Certificate } from "./models/certificate.model";
@@ -21,6 +24,7 @@ async function bootstrap() {
     await seedSuperAdmin(
       new AdminRepository(Admin),
       new CryptoService(env.jwtSecret, env.certificateSecret),
+      new MailService(env.smtp, env.smtp2go, new LgaLogoRepository(LgaLogo)),
       env.superAdmin
     );
     // First boot only; afterwards the super admin manages these from the admin panel

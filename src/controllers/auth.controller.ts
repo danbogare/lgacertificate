@@ -7,6 +7,8 @@ export interface IAuthController {
   signup: (req: Request, res: Response) => Promise<void>;
   requestEmailVerification: (req: Request, res: Response) => Promise<void>;
   verifyUserEmail: (req: Request, res: Response) => Promise<void>;
+  requestPhoneVerification: (req: Request, res: Response) => Promise<void>;
+  verifyUserPhone: (req: Request, res: Response) => Promise<void>;
   login: (req: Request, res: Response) => Promise<void>;
   forgotPassword: (req: Request, res: Response) => Promise<void>;
   resetPassword: (req: Request, res: Response) => Promise<void>;
@@ -40,6 +42,18 @@ export class AuthController implements IAuthController {
     await this.authService.verifyEmail(email, otp);
 
     successResponse(res, "Email verified successful", {});
+  };
+
+  public requestPhoneVerification = async (req: Request, res: Response): Promise<void> => {
+    const user = await this.authService.requestPhoneVerification(req.user as IUser);
+
+    successResponse(res, "Verification code sent to your phone", { userId: user._id, phone: user.phone });
+  };
+
+  public verifyUserPhone = async (req: Request, res: Response): Promise<void> => {
+    await this.authService.verifyPhone(req.user as IUser, req.body.otp);
+
+    successResponse(res, "Phone number verified successfully", {});
   };
 
   public login = async (req: Request, res: Response): Promise<void> => {

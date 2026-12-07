@@ -1,5 +1,5 @@
 import Joi from "joi";
-import { escapeHtml, rejectSpecialCharacters } from "./common.validator";
+import { escapeHtml, passwordRule, rejectSpecialCharacters } from "./common.validator";
 
 export const createAdminSchema = Joi.object().keys({
   firstName: Joi.string().custom(rejectSpecialCharacters).required(),
@@ -12,8 +12,9 @@ export const createAdminSchema = Joi.object().keys({
 });
 
 export const changePasswordSchema = Joi.object().keys({
-  oldPassword: Joi.string().min(6).required(),
-  newPassword: Joi.string().min(6).required(),
+  // Existing passwords may be shorter than the current rule, so only the new one is checked
+  oldPassword: Joi.string().required(),
+  newPassword: passwordRule,
   confirmNewPassword: Joi.string().valid(Joi.ref("newPassword")).required().messages({
     "any.only": "Confirm password does not match password",
   }),

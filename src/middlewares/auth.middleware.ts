@@ -4,7 +4,7 @@ import { IAdmin } from "../models/admin.model";
 import { IUserRepository } from "../repositories/user.repository";
 import { IAdminRepository } from "../repositories/admin.repository";
 import { ICryptoService } from "../services/crypto.service";
-import { UnauthorizedError } from "../errors/error";
+import { ForbiddenError, UnauthorizedError } from "../errors/error";
 
 declare global {
   namespace Express {
@@ -18,6 +18,7 @@ declare global {
 export interface IAuthMiddleware {
   requireUser: (req: Request, res: Response, next: NextFunction) => Promise<void>;
   requireAdmin: (req: Request, res: Response, next: NextFunction) => Promise<void>;
+  requireAdminAllowingPasswordChange: (req: Request, res: Response, next: NextFunction) => Promise<void>;
 }
 
 // Applicants and officials share the JWT secret but live in different collections,
@@ -34,7 +35,20 @@ export class AuthMiddleware implements IAuthMiddleware {
     next();
   };
 
+  // Officials start with an emailed password and must replace it before using anything else
   public requireAdmin = async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    const admin = await this.authenticate(req, (id) => this.adminRepository.findById(id));
+    if (admin.mustResetPassword) throw new ForbiddenError("You must change your password before continuing");
+    req.admin = admin;
+    next();
+  };
+
+  // Only for the change-password route, the one place an admin with an emailed password may reach
+  public requireAdminAllowingPasswordChange = async (
+    req: Request,
+    _res: Response,
+    next: NextFunction
+  ): Promise<void> => {
     req.admin = await this.authenticate(req, (id) => this.adminRepository.findById(id));
     next();
   };

@@ -21,6 +21,15 @@ export const rejectSpecialCharacters = (value: unknown, helpers: CustomHelpers) 
   return value;
 };
 
+export const passwordRule = Joi.string()
+  .min(8)
+  .pattern(/[^A-Za-z0-9]/)
+  .required()
+  .messages({
+    "string.min": "Password must be at least 8 characters",
+    "string.pattern.base": "Password must include at least one special character",
+  });
+
 export const emailSchema = Joi.object().keys({
   email: Joi.string().email().required(),
 });

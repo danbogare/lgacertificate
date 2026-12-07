@@ -61,3 +61,11 @@ export class PaymentProviderError extends AppError {
     super(500, "an error has occurred");
   }
 }
+
+// The cause is kept for the server log; the client only sees a generic message
+export class SmsDeliveryError extends AppError {
+  constructor(cause: unknown) {
+    super(502, "Could not send the SMS. Please try again later.");
+    this.cause = cause;
+  }
+}

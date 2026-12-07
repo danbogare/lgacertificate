@@ -139,6 +139,7 @@ export class AdminService implements IAdminService {
     }
 
     admin.password = await this.cryptoService.hash(password);
+    admin.mustResetPassword = false;
     await this.adminRepository.save(admin);
     await this.auditService.record({ admin: admin._id as any, action: AuditAction.PASSWORD_RESET }, context);
   }

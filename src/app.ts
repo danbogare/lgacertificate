@@ -35,6 +35,7 @@ import { PaymentSettingsRepository } from "./repositories/paymentSettings.reposi
 import { LgaLogoRepository } from "./repositories/lgaLogo.repository";
 import { CryptoService } from "./services/crypto.service";
 import { MailService } from "./services/mail.service";
+import { SmsService } from "./services/sms.service";
 import { CloudinaryService } from "./services/storage.service";
 import { HttpClient } from "./services/http.service";
 import { FlutterwaveService } from "./services/flutterwave.service";
@@ -141,6 +142,7 @@ class App {
     const auditService = new AuditService(auditLogRepository);
     const cryptoService = new CryptoService(env.jwtSecret, env.certificateSecret);
     const mailService = new MailService(env.smtp, env.smtp2go, lgaLogoRepository);
+    const smsService = new SmsService(env.smtp2go);
     const storageService = new CloudinaryService(env.cloudinary);
     const httpClient = new HttpClient(requestDumpRepository);
     const flutterwaveService = new FlutterwaveService(httpClient, env.flutterwave);
@@ -154,7 +156,7 @@ class App {
       cryptoService,
       paymentSettingsService
     );
-    const authService = new AuthService(userRepository, applicationRepository, cryptoService, mailService);
+    const authService = new AuthService(userRepository, applicationRepository, cryptoService, mailService, smsService);
     const adminService = new AdminService(adminRepository, cryptoService, mailService, auditService);
     const certificateService = new CertificateService(
       certificateRepository,

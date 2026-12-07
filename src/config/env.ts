@@ -5,7 +5,6 @@ dotenv.config();
 export interface ISuperAdminSeedConfig {
   name?: string;
   email?: string;
-  password?: string;
 }
 
 export interface ISMTPConfig {
@@ -22,6 +21,8 @@ export interface ISmtp2goConfig {
   // Must be a sender verified on the SMTP2GO account
   senderEmail: string;
   fromName: string;
+  // Optional SMS sender ID or number registered on the account; SMTP2GO picks one when empty
+  smsSender: string;
 }
 
 export interface ICloudinaryConfig {
@@ -138,7 +139,6 @@ export const env: EnvConfig = {
   superAdmin: {
     name: process.env.APP_ADMIN_NAME,
     email: process.env.APP_ADMIN_EMAIL,
-    password: process.env.APP_ADMIN_PASSWORD,
   },
   smtp: {
     host: process.env.SMTP_HOST ?? "",
@@ -153,6 +153,7 @@ export const env: EnvConfig = {
     apiUrl: process.env.SMTP2GO_API_URL || "https://api.smtp2go.com/v3",
     senderEmail: process.env.SMTP2GO_SENDER_EMAIL || process.env.SMTP_USER_EMAIL || "",
     fromName: process.env.SMTP_FROM_NAME ?? "",
+    smsSender: process.env.SMTP2GO_SMS_SENDER ?? "",
   },
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME ?? "",

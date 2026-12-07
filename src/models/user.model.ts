@@ -17,6 +17,9 @@ export interface IUser extends Document {
   resetPasswordOTP?: string | null | undefined;
   resetPasswordExpire?: Date | null | undefined;
   verifyEmailOTPExpire?: Date | null | undefined;
+  phoneVerified: boolean;
+  verifyPhoneOTP?: string | null | undefined;
+  verifyPhoneOTPExpire?: Date | null | undefined;
 }
 
 const userSchema = new Schema<IUser>({
@@ -31,6 +34,9 @@ const userSchema = new Schema<IUser>({
   resetPasswordOTP: {type: String},
   resetPasswordExpire: {type: Date},
   verifyEmailOTPExpire: {type: Date},
+  phoneVerified: { type: Boolean, default: false },
+  verifyPhoneOTP: { type: String },
+  verifyPhoneOTPExpire: { type: Date },
 }, { timestamps: true });
 
 export const User = mongoose.model<IUser>("User", userSchema);
