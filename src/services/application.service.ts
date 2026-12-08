@@ -90,6 +90,7 @@ export interface IApplicationService {
     context: IAuditContext
   ): Promise<void>;
   markAsPaid(application: IApplication): boolean;
+  sendAwaitingApprovalEmail(application: IApplication): Promise<void>;
 }
 
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg"];
@@ -441,6 +442,22 @@ export class ApplicationService implements IApplicationService {
     application.pendingApprovalRejectionDate = new Date();
     application.pendingPaymentLink = null;
     return true;
+  }
+
+  // Used after a transfer settles; the payment is already saved, so a missing user is logged rather than thrown
+  public async sendAwaitingApprovalEmail(application: IApplication): Promise<void> {
+    const user = await this.userRepository.findById(application.user);
+    if (!user) {
+      console.error(`User ${application.user} not found for paid application ${application._id}`);
+      return;
+    }
+
+    this.mailService.sendApplicationAwaitingApprovalEmail(
+      user.email,
+      `${user.firstName} ${user.lastName}`,
+      String(application._id),
+      issuingLga(application)
+    );
   }
 
   private async findUnpaidApplication(user: IUser, applicationId: string): Promise<IApplication> {

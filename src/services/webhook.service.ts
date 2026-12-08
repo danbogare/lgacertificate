@@ -74,6 +74,7 @@ export class WebhookService implements IWebhookService {
 
       if (this.applicationService.markAsPaid(application)) {
         await this.applicationRepository.save(application);
+        await this.applicationService.sendAwaitingApprovalEmail(application);
       } else {
         console.error(`Partner payment ${transaction._id} is for an application already paid for; refund needed`);
       }
