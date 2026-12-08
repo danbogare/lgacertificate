@@ -5,6 +5,9 @@ const statesByName = statesData as Record<string, string[]>;
 // Officials and signatories are only onboarded for Ogun LGAs
 export const HOME_STATE = "Ogun";
 
+// Applications are only open to indigenes of this LGA for now
+export const APPLICATION_LGA = "Obafemi Owode";
+
 export const getStates = (): string[] => Object.keys(statesByName);
 
 export const getLgas = (state: string): string[] | undefined => statesByName[state];

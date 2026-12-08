@@ -26,7 +26,7 @@ import {
 } from "../interfaces/application.interface";
 import { CheckoutMethod, IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
 import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
-import { HOME_STATE, getLgas, isValidLga, isValidState } from "../utils/states";
+import { APPLICATION_LGA, HOME_STATE, getLgas, isValidLga } from "../utils/states";
 import { getLgaCode } from "../utils/lga-codes";
 import {
   issuingLga,
@@ -92,24 +92,12 @@ export interface IApplicationService {
   markAsPaid(application: IApplication): boolean;
 }
 
-const OGUN_ORIGIN_FIELDS = [
-  "fatherNames",
-  "motherNames",
-  "nativeTown",
-  "nativePoliticalWard",
-  "nativePollingUnit",
-  "village",
-  "communityHead",
-  "communityHeadContact",
-] as const;
-
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg"];
 
 interface IValidatedApplication {
   passportFile: Express.Multer.File;
   docFile?: Express.Multer.File;
   dateOfBirth: Date;
-  isResidentOfOgun: boolean;
 }
 
 export class ApplicationService implements IApplicationService {
@@ -527,7 +515,6 @@ export class ApplicationService implements IApplicationService {
     uploads: IApplicationUploads
   ): Promise<IValidatedApplication> {
     const { passport: passportFile, docFromCommunityHead: docFile } = uploads;
-    const { stateOfOrigin, lga, lgaOfResident } = payload;
 
     if (!passportFile) throw new BadRequestError("Passport is required");
     if (!IMAGE_MIME_TYPES.includes(passportFile.mimetype)) {
@@ -542,35 +529,12 @@ export class ApplicationService implements IApplicationService {
     if (isNaN(dateOfBirth.getTime())) throw new BadRequestError("Invalid date of birth");
     if (dateOfBirth > new Date()) throw new BadRequestError("Date of birth cannot be in the future");
 
-    if (!isValidState(stateOfOrigin)) throw new BadRequestError("Invalid state of origin");
-    if (!isValidLga(stateOfOrigin, lga)) throw new BadRequestError("Invalid LGA for the selected state");
-
-    const isOgunIndigene = stateOfOrigin === HOME_STATE;
-    const isResidentOfOgun = payload.isResidentOfOgun === "true" || payload.isResidentOfOgun === true;
-
-    if (!isOgunIndigene && !isResidentOfOgun) {
-      throw new BadRequestError("Must be a resident of Ogun State if not from Ogun State");
-    }
-    if (!isOgunIndigene && !lgaOfResident) {
-      throw new BadRequestError("Must enter a LGA of residence of Ogun State if not from Ogun State");
-    }
-    if (!isOgunIndigene && lgaOfResident && !isValidLga(HOME_STATE, lgaOfResident)) {
-      throw new BadRequestError("Invalid LGA of Residence for Ogun state");
-    }
-
-    if (isResidentOfOgun) throw new BadRequestError("Certificate of Residency not available yet");
-
-    if (isOgunIndigene) {
-      const missing = OGUN_ORIGIN_FIELDS.some((field) => !payload[field]?.toString().trim());
-      if (missing) throw new BadRequestError("All fields relating to Ogun State origin are required");
-    }
-
     // One paid application per NIN can await review at a time; unpaid ones don't block a retry
     if (payload.nin && (await this.applicationRepository.findAwaitingReviewByNin(payload.nin))) {
       throw new BadRequestError("Existing application pending");
     }
 
-    return { passportFile, docFile, dateOfBirth, isResidentOfOgun };
+    return { passportFile, docFile, dateOfBirth };
   }
 
   private async uploadApplicationFiles({ passportFile, docFile }: IValidatedApplication) {
@@ -587,23 +551,20 @@ export class ApplicationService implements IApplicationService {
     validated: IValidatedApplication,
     files: Awaited<ReturnType<ApplicationService["uploadApplicationFiles"]>>
   ): Partial<IApplication> {
-    const isOgunIndigene = payload.stateOfOrigin === HOME_STATE;
-    const ogunOnly = (value?: string) => (isOgunIndigene ? value : null);
-
     return {
       fullNames: payload.fullNames,
       dateOfBirth: validated.dateOfBirth,
-      fatherNames: ogunOnly(payload.fatherNames),
-      motherNames: ogunOnly(payload.motherNames),
-      nativeTown: ogunOnly(payload.nativeTown),
-      nativePollingUnit: ogunOnly(payload.nativePollingUnit),
-      nativePoliticalWard: ogunOnly(payload.nativePoliticalWard),
-      village: ogunOnly(payload.village),
-      communityHead: ogunOnly(payload.communityHead),
-      communityHeadContact: ogunOnly(payload.communityHeadContact),
+      fatherNames: payload.fatherNames,
+      motherNames: payload.motherNames,
+      nativeTown: payload.nativeTown,
+      nativePollingUnit: payload.nativePollingUnit,
+      nativePoliticalWard: payload.nativePoliticalWard,
+      village: payload.village,
+      communityHead: payload.communityHead,
+      communityHeadContact: payload.communityHeadContact,
       currentAddress: payload.currentAddress,
-      lga: payload.lga,
-      stateOfOrigin: payload.stateOfOrigin,
+      lga: APPLICATION_LGA,
+      stateOfOrigin: HOME_STATE,
       nin: payload.nin,
       passport: files.passport.secureUrl,
       passportPublicId: files.passport.publicId,
@@ -611,8 +572,8 @@ export class ApplicationService implements IApplicationService {
       docFromCommunityHeadPublicId: files.doc?.publicId || null,
       status: ApplicationStatus.PENDING_PAYMENT,
       user: user._id as any,
-      isResidentOfOgun: validated.isResidentOfOgun || null,
-      lgaOfResident: isOgunIndigene ? null : payload.lgaOfResident,
+      isResidentOfOgun: null,
+      lgaOfResident: null,
     };
   }
 

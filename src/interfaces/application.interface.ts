@@ -4,16 +4,12 @@ export interface ICreateApplicationPayload {
   motherNames?: string;
   nativeTown?: string;
   nativePoliticalWard?: string;
-  nativePollingUnit?: string;
+  nativePollingUnit: string;
   village?: string;
   communityHead?: string;
   communityHeadContact?: string;
   currentAddress: string;
-  lga: string;
   nin?: string;
-  stateOfOrigin: string;
-  isResidentOfOgun?: boolean | string;
-  lgaOfResident?: string;
   dateOfBirth: string;
 }
 
