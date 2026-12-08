@@ -24,7 +24,7 @@ import {
   IApplicationUploads,
   ICreateApplicationPayload,
 } from "../interfaces/application.interface";
-import { IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
+import { CheckoutMethod, IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
 import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
 import { HOME_STATE, getLgas, isValidLga, isValidState } from "../utils/states";
 import { getLgaCode } from "../utils/lga-codes";
@@ -51,26 +51,21 @@ export interface IPaginatedApplications {
   data: IApplication[];
 }
 
+export type ApplicationCheckoutResult =
+  | { paymentMethod: CheckoutMethod.ONLINE; txRef: string; paymentLink: string }
+  | { paymentMethod: CheckoutMethod.TRANSFER; applicationId: unknown; paymentData: unknown };
+
 export type ApplicationReviewResult =
   | { approved: true; certificateHash: string; application: IApplication }
   | { approved: false; application: IApplication };
 
 export interface IApplicationService {
-  createApplication(
+  createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads): Promise<IApplication>;
+  payForApplication(
     user: IUser,
-    payload: ICreateApplicationPayload,
-    uploads: IApplicationUploads
-  ): Promise<{ txRef: string; paymentLink: string }>;
-  createPartnerApplication(
-    user: IUser,
-    payload: ICreateApplicationPayload,
-    uploads: IApplicationUploads
-  ): Promise<{ applicationId: unknown; paymentData: unknown }>;
-  retryApplicationPayment(user: IUser, applicationId: string): Promise<{ txRef: string; paymentLink: string }>;
-  retryPartnerApplicationPayment(
-    user: IUser,
-    applicationId: string
-  ): Promise<{ applicationId: unknown; paymentData: unknown }>;
+    applicationId: string,
+    paymentMethod: CheckoutMethod
+  ): Promise<ApplicationCheckoutResult>;
   verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
   getUserApplications(user: IUser): Promise<IApplication[]>;
   getUserApplication(user: IUser, applicationId: string): Promise<IApplication>;
@@ -129,61 +124,38 @@ export class ApplicationService implements IApplicationService {
     private readonly config: IApplicationServiceConfig
   ) {}
 
+  // Saved unpaid first, so the applicant can leave and pay later without filling the form again
   public async createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads) {
     const validated = await this.validateNewApplication(payload, uploads);
     const files = await this.uploadApplicationFiles(validated);
 
-    const checkout = await this.startFlutterwaveCheckout(user, payload.fullNames);
-
-    await runInTransaction(async (session) => {
-      const application = await this.applicationRepository.create(
-        { ...this.buildApplication(user, payload, validated, files), pendingPaymentLink: checkout.paymentLink },
-        session
-      );
-      await this.recordFlutterwaveTransaction(user, application, checkout, session);
+    return await this.applicationRepository.create({
+      ...this.buildApplication(user, payload, validated, files),
+      pendingPaymentLink: null,
     });
-
-    return { txRef: checkout.transactionRef, paymentLink: checkout.paymentLink };
   }
 
-  // Same as createApplication, but paid by bank transfer to a partner-issued account
-  public async createPartnerApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads) {
-    const payer = this.getPartnerPayer(payload.fullNames);
-    const validated = await this.validateNewApplication(payload, uploads);
-    const files = await this.uploadApplicationFiles(validated);
-
-    const checkout = await this.paymentService.startPartnerCheckout(payer, TransactionType.APPLICATION);
-
-    const application = await runInTransaction(async (session) => {
-      const application = await this.applicationRepository.create(
-        { ...this.buildApplication(user, payload, validated, files), pendingPaymentLink: null },
-        session
-      );
-      await this.recordPartnerTransaction(user, application, checkout, session);
-      return application;
-    });
-
-    return { applicationId: application._id, paymentData: checkout.paymentData };
-  }
-
-  // Lets the applicant pay again for an application whose earlier payment was abandoned or expired
-  public async retryApplicationPayment(user: IUser, applicationId: string) {
+  // Also used to pay again when an earlier checkout was abandoned or its transfer account expired
+  public async payForApplication(
+    user: IUser,
+    applicationId: string,
+    paymentMethod: CheckoutMethod
+  ): Promise<ApplicationCheckoutResult> {
     const application = await this.findUnpaidApplication(user, applicationId);
-    const checkout = await this.startFlutterwaveCheckout(user, application.fullNames);
 
-    await runInTransaction(async (session) => {
-      application.pendingPaymentLink = checkout.paymentLink;
-      await this.applicationRepository.save(application, session);
-      await this.recordFlutterwaveTransaction(user, application, checkout, session);
-    });
+    if (paymentMethod === CheckoutMethod.ONLINE) {
+      const checkout = await this.startFlutterwaveCheckout(user, application.fullNames);
 
-    return { txRef: checkout.transactionRef, paymentLink: checkout.paymentLink };
-  }
+      await runInTransaction(async (session) => {
+        application.pendingPaymentLink = checkout.paymentLink;
+        await this.applicationRepository.save(application, session);
+        await this.recordFlutterwaveTransaction(user, application, checkout, session);
+      });
 
-  public async retryPartnerApplicationPayment(user: IUser, applicationId: string) {
-    const application = await this.findUnpaidApplication(user, applicationId);
+      return { paymentMethod, txRef: checkout.transactionRef, paymentLink: checkout.paymentLink };
+    }
+
     const payer = this.getPartnerPayer(application.fullNames);
-
     const checkout = await this.paymentService.startPartnerCheckout(payer, TransactionType.APPLICATION);
 
     await runInTransaction(async (session) => {
@@ -192,7 +164,7 @@ export class ApplicationService implements IApplicationService {
       await this.recordPartnerTransaction(user, application, checkout, session);
     });
 
-    return { applicationId: application._id, paymentData: checkout.paymentData };
+    return { paymentMethod, applicationId: application._id, paymentData: checkout.paymentData };
   }
 
   public async verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult> {

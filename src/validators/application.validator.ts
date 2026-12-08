@@ -1,5 +1,6 @@
 import Joi from "joi";
 import { escapeHtml, rejectSpecialCharacters } from "./common.validator";
+import { CheckoutMethod } from "../interfaces/payment.interface";
 
 // Ogun-origin fields are optional here; the service enforces them for Ogun applicants
 export const createApplicationSchema = Joi.object().keys({
@@ -19,4 +20,10 @@ export const createApplicationSchema = Joi.object().keys({
   stateOfOrigin: Joi.string().required(),
   isResidentOfOgun: Joi.boolean().optional(),
   lgaOfResident: Joi.string().optional(),
+});
+
+export const applicationPaymentSchema = Joi.object().keys({
+  paymentMethod: Joi.string()
+    .valid(...Object.values(CheckoutMethod))
+    .required(),
 });

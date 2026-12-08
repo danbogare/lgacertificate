@@ -4,7 +4,7 @@ import { IAuthMiddleware } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validation.middleware";
 import { asyncHandler } from "../middlewares/async-handler.middleware";
 import { uploadApplicationFiles } from "../middlewares/upload.middleware";
-import { createApplicationSchema } from "../validators/application.validator";
+import { applicationPaymentSchema, createApplicationSchema } from "../validators/application.validator";
 
 // Mounted at /api/v1/application
 export class ApplicationRouter {
@@ -31,22 +31,15 @@ export class ApplicationRouter {
       validate(createApplicationSchema),
       asyncHandler(this.applicationController.createApplication)
     );
-    this.router.post(
-      "/partner",
-      requireUser,
-      uploadApplicationFiles,
-      validate(createApplicationSchema),
-      asyncHandler(this.applicationController.createPartnerApplication)
-    );
     this.router.get("/", requireUser, asyncHandler(this.applicationController.getUserApplications));
     this.router.get("/:id", requireUser, asyncHandler(this.applicationController.getUserApplication));
 
-    // Pay again for an existing application that is still pending_payment
-    this.router.post("/:id/payment", requireUser, asyncHandler(this.applicationController.retryApplicationPayment));
+    // Pay, or pay again, for an application that is still pending_payment
     this.router.post(
-      "/partner/:id/payment",
+      "/:id/payment",
       requireUser,
-      asyncHandler(this.applicationController.retryPartnerApplicationPayment)
+      validate(applicationPaymentSchema),
+      asyncHandler(this.applicationController.payForApplication)
     );
 
     // Flutterwave redirect target, so no auth

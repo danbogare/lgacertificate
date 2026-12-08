@@ -37,3 +37,9 @@ export interface IPaymentRedirectQuery {
 export type PaymentVerificationResult =
   | { alreadyVerified: true; transaction: unknown }
   | { alreadyVerified: false; redirectUrl: string };
+
+// How the applicant chooses to pay: ONLINE goes through Flutterwave checkout, TRANSFER through a partner account
+export enum CheckoutMethod {
+  ONLINE = "ONLINE",
+  TRANSFER = "TRANSFER",
+}

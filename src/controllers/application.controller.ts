@@ -4,16 +4,14 @@ import { ApplicationStatus } from "../models/application.model";
 import { IUser } from "../models/user.model";
 import { IAdmin } from "../models/admin.model";
 import { IApplicationListQuery } from "../interfaces/application.interface";
-import { IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
 import { pickUploadedFiles } from "../middlewares/upload.middleware";
 import { successResponse } from "../utils/response";
 import { getAuditContext } from "../utils/request";
 
 export interface IApplicationController {
   createApplication: (req: Request, res: Response) => Promise<void>;
-  createPartnerApplication: (req: Request, res: Response) => Promise<void>;
-  retryApplicationPayment: (req: Request, res: Response) => Promise<void>;
-  retryPartnerApplicationPayment: (req: Request, res: Response) => Promise<void>;
+  payForApplication: (req: Request, res: Response) => Promise<void>;
   verifyPayment: (req: Request, res: Response) => Promise<void>;
   getUserApplications: (req: Request, res: Response) => Promise<void>;
   getUserApplication: (req: Request, res: Response) => Promise<void>;
@@ -35,32 +33,23 @@ export class ApplicationController implements IApplicationController {
   public createApplication = async (req: Request, res: Response): Promise<void> => {
     const uploads = pickUploadedFiles(req.files, APPLICATION_UPLOAD_FIELDS);
 
-    const result = await this.applicationService.createApplication(req.user as IUser, req.body, uploads);
+    const application = await this.applicationService.createApplication(req.user as IUser, req.body, uploads);
 
-    successResponse(res, "redirect to payment link", result);
+    successResponse(res, "application saved, awaiting payment", { application });
   };
 
-  public createPartnerApplication = async (req: Request, res: Response): Promise<void> => {
-    const uploads = pickUploadedFiles(req.files, APPLICATION_UPLOAD_FIELDS);
-
-    const result = await this.applicationService.createPartnerApplication(req.user as IUser, req.body, uploads);
-
-    successResponse(res, "Dynamic partner account created successfully.", result);
-  };
-
-  public retryApplicationPayment = async (req: Request, res: Response): Promise<void> => {
-    const result = await this.applicationService.retryApplicationPayment(req.user as IUser, req.params.id as string);
-
-    successResponse(res, "redirect to payment link", result);
-  };
-
-  public retryPartnerApplicationPayment = async (req: Request, res: Response): Promise<void> => {
-    const result = await this.applicationService.retryPartnerApplicationPayment(
+  public payForApplication = async (req: Request, res: Response): Promise<void> => {
+    const result = await this.applicationService.payForApplication(
       req.user as IUser,
-      req.params.id as string
+      req.params.id as string,
+      req.body.paymentMethod as CheckoutMethod
     );
 
-    successResponse(res, "Dynamic partner account created successfully.", result);
+    const message =
+      result.paymentMethod === CheckoutMethod.ONLINE
+        ? "redirect to payment link"
+        : "Dynamic partner account created successfully.";
+    successResponse(res, message, result);
   };
 
   // Flutterwave redirects the applicant here after checkout
