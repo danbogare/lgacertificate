@@ -11,6 +11,7 @@ import { getAuditContext } from "../utils/request";
 
 export interface IApplicationController {
   createApplication: (req: Request, res: Response) => Promise<void>;
+  updateApplication: (req: Request, res: Response) => Promise<void>;
   payForApplication: (req: Request, res: Response) => Promise<void>;
   verifyPayment: (req: Request, res: Response) => Promise<void>;
   getUserApplications: (req: Request, res: Response) => Promise<void>;
@@ -36,6 +37,19 @@ export class ApplicationController implements IApplicationController {
     const application = await this.applicationService.createApplication(req.user as IUser, req.body, uploads);
 
     successResponse(res, "application saved, awaiting payment", { application });
+  };
+
+  public updateApplication = async (req: Request, res: Response): Promise<void> => {
+    const uploads = pickUploadedFiles(req.files, APPLICATION_UPLOAD_FIELDS);
+
+    const application = await this.applicationService.updateApplication(
+      req.user as IUser,
+      req.params.id as string,
+      req.body,
+      uploads
+    );
+
+    successResponse(res, "application updated, awaiting payment", { application });
   };
 
   public payForApplication = async (req: Request, res: Response): Promise<void> => {

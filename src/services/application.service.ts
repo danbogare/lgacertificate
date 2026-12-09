@@ -12,7 +12,7 @@ import {
   IPartnerPayer,
   IPaymentService,
 } from "./payment.service";
-import { ICloudinaryService } from "./storage.service";
+import { ICloudinaryService, StorageResourceType } from "./storage.service";
 import { IMailService } from "./mail.service";
 import { IAuditService } from "./audit.service";
 import { IAuditContext } from "../interfaces/audit.interface";
@@ -61,6 +61,12 @@ export type ApplicationReviewResult =
 
 export interface IApplicationService {
   createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads): Promise<IApplication>;
+  updateApplication(
+    user: IUser,
+    applicationId: string,
+    payload: Partial<ICreateApplicationPayload>,
+    uploads: IApplicationUploads
+  ): Promise<IApplication>;
   payForApplication(
     user: IUser,
     applicationId: string,
@@ -122,6 +128,58 @@ export class ApplicationService implements IApplicationService {
       ...this.buildApplication(user, payload, validated, files),
       pendingPaymentLink: null,
     });
+  }
+
+  // Only unpaid applications can change. Fields left out keep their saved values,
+  // and a new upload replaces the old file.
+  public async updateApplication(
+    user: IUser,
+    applicationId: string,
+    payload: Partial<ICreateApplicationPayload>,
+    uploads: IApplicationUploads
+  ): Promise<IApplication> {
+    const application = await this.findUnpaidApplication(user, applicationId);
+
+    this.assertUploadTypes(uploads);
+    const dateOfBirth = payload.dateOfBirth ? this.parseDateOfBirth(payload.dateOfBirth) : application.dateOfBirth;
+
+    if (
+      payload.nin &&
+      payload.nin !== application.nin &&
+      (await this.applicationRepository.findAwaitingReviewByNin(payload.nin))
+    ) {
+      throw new BadRequestError("Existing application pending");
+    }
+
+    const [passport, doc] = await Promise.all([
+      uploads.passport ? this.storageService.upload(uploads.passport.buffer, "applications", "image") : null,
+      uploads.docFromCommunityHead
+        ? this.storageService.upload(uploads.docFromCommunityHead.buffer, "applications", "raw")
+        : null,
+    ]);
+    const replacedFiles: { publicId: string; resourceType: StorageResourceType }[] = [];
+
+    if (passport) {
+      if (application.passportPublicId) {
+        replacedFiles.push({ publicId: application.passportPublicId, resourceType: "image" });
+      }
+      application.passport = passport.secureUrl;
+      application.passportPublicId = passport.publicId;
+    }
+    if (doc) {
+      if (application.docFromCommunityHeadPublicId) {
+        replacedFiles.push({ publicId: application.docFromCommunityHeadPublicId, resourceType: "raw" });
+      }
+      application.docFromCommunityHead = doc.secureUrl;
+      application.docFromCommunityHeadPublicId = doc.publicId;
+    }
+
+    // The validator only lets the create form's fields through
+    application.set({ ...payload, dateOfBirth });
+
+    const saved = await this.applicationRepository.save(application);
+    await this.removeReplacedFiles(replacedFiles);
+    return saved;
   }
 
   // Also used to pay again when an earlier checkout was abandoned or its transfer account expired
@@ -534,17 +592,10 @@ export class ApplicationService implements IApplicationService {
     const { passport: passportFile, docFromCommunityHead: docFile } = uploads;
 
     if (!passportFile) throw new BadRequestError("Passport is required");
-    if (!IMAGE_MIME_TYPES.includes(passportFile.mimetype)) {
-      throw new BadRequestError("Passport must be a JPG or PNG image");
-    }
-    if (docFile && docFile.mimetype !== "application/pdf") {
-      throw new BadRequestError("Community head document must be a PDF file");
-    }
+    this.assertUploadTypes(uploads);
 
     if (!payload.dateOfBirth) throw new BadRequestError("Date of birth is required");
-    const dateOfBirth = new Date(payload.dateOfBirth);
-    if (isNaN(dateOfBirth.getTime())) throw new BadRequestError("Invalid date of birth");
-    if (dateOfBirth > new Date()) throw new BadRequestError("Date of birth cannot be in the future");
+    const dateOfBirth = this.parseDateOfBirth(payload.dateOfBirth);
 
     // One paid application per NIN can await review at a time; unpaid ones don't block a retry
     if (payload.nin && (await this.applicationRepository.findAwaitingReviewByNin(payload.nin))) {
@@ -554,12 +605,39 @@ export class ApplicationService implements IApplicationService {
     return { passportFile, docFile, dateOfBirth };
   }
 
+  private assertUploadTypes({ passport, docFromCommunityHead }: IApplicationUploads): void {
+    if (passport && !IMAGE_MIME_TYPES.includes(passport.mimetype)) {
+      throw new BadRequestError("Passport must be a JPG or PNG image");
+    }
+    if (docFromCommunityHead && docFromCommunityHead.mimetype !== "application/pdf") {
+      throw new BadRequestError("Community head document must be a PDF file");
+    }
+  }
+
+  private parseDateOfBirth(value: string): Date {
+    const dateOfBirth = new Date(value);
+    if (isNaN(dateOfBirth.getTime())) throw new BadRequestError("Invalid date of birth");
+    if (dateOfBirth > new Date()) throw new BadRequestError("Date of birth cannot be in the future");
+    return dateOfBirth;
+  }
+
   private async uploadApplicationFiles({ passportFile, docFile }: IValidatedApplication) {
     const [passport, doc] = await Promise.all([
       this.storageService.upload(passportFile.buffer, "applications", "image"),
       docFile ? this.storageService.upload(docFile.buffer, "applications", "raw") : Promise.resolve(null),
     ]);
     return { passport, doc };
+  }
+
+  // The application already points at the new files, so a leftover old file is only logged
+  private async removeReplacedFiles(files: { publicId: string; resourceType: StorageResourceType }[]): Promise<void> {
+    for (const { publicId, resourceType } of files) {
+      try {
+        await this.storageService.delete(publicId, resourceType);
+      } catch (error) {
+        console.error(`Failed to delete replaced application file ${publicId} from storage:`, error);
+      }
+    }
   }
 
   private buildApplication(

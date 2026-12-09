@@ -4,7 +4,11 @@ import { IAuthMiddleware } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validation.middleware";
 import { asyncHandler } from "../middlewares/async-handler.middleware";
 import { uploadApplicationFiles } from "../middlewares/upload.middleware";
-import { applicationPaymentSchema, createApplicationSchema } from "../validators/application.validator";
+import {
+  applicationPaymentSchema,
+  createApplicationSchema,
+  updateApplicationSchema,
+} from "../validators/application.validator";
 
 // Mounted at /api/v1/application
 export class ApplicationRouter {
@@ -33,6 +37,15 @@ export class ApplicationRouter {
     );
     this.router.get("/", requireUser, asyncHandler(this.applicationController.getUserApplications));
     this.router.get("/:id", requireUser, asyncHandler(this.applicationController.getUserApplication));
+
+    // Editable only while the application is still pending_payment
+    this.router.patch(
+      "/:id",
+      requireUser,
+      uploadApplicationFiles,
+      validate(updateApplicationSchema),
+      asyncHandler(this.applicationController.updateApplication)
+    );
 
     // Pay, or pay again, for an application that is still pending_payment
     this.router.post(

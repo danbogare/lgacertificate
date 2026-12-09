@@ -18,6 +18,12 @@ export const createApplicationSchema = Joi.object().keys({
   currentAddress: Joi.string().trim().custom(escapeHtml).required(),
 });
 
+// Same fields as create, but only the ones being changed need to be sent
+export const updateApplicationSchema = createApplicationSchema.fork(
+  Object.keys(createApplicationSchema.describe().keys),
+  (field) => field.optional()
+);
+
 export const applicationPaymentSchema = Joi.object().keys({
   paymentMethod: Joi.string()
     .valid(...Object.values(CheckoutMethod))
