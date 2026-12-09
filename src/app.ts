@@ -58,6 +58,7 @@ import { CertificateController } from "./controllers/certificate.controller";
 import { SignatoryController } from "./controllers/signatory.controller";
 import { LocationController } from "./controllers/location.controller";
 import { PartnerController } from "./controllers/partner.controller";
+import { TransactionController } from "./controllers/transaction.controller";
 import { AuditController } from "./controllers/audit.controller";
 import { SettingsController } from "./controllers/settings.controller";
 import { LgaLogoController } from "./controllers/lga-logo.controller";
@@ -68,6 +69,7 @@ import { CertificateRouter } from "./routes/certificate.route";
 import { SignatoryRouter } from "./routes/signatory.route";
 import { LocationRouter } from "./routes/location.route";
 import { PartnerRouter } from "./routes/partner.route";
+import { TransactionRouter } from "./routes/transaction.route";
 import { SettingsRouter } from "./routes/settings.route";
 import { LgaLogoRouter } from "./routes/lga-logo.route";
 
@@ -203,7 +205,8 @@ class App {
     const certificateController = new CertificateController(certificateService);
     const signatoryController = new SignatoryController(signatoryService);
     const locationController = new LocationController(locationService);
-    const partnerController = new PartnerController(webhookService, paymentService);
+    const partnerController = new PartnerController(webhookService);
+    const transactionController = new TransactionController(paymentService);
     const auditController = new AuditController(auditService);
     const settingsController = new SettingsController(paymentSettingsService);
     const lgaLogoController = new LgaLogoController(lgaLogoService);
@@ -217,12 +220,8 @@ class App {
     const signatoryRouter = new SignatoryRouter(signatoryController, authMiddleware);
     const settingsRouter = new SettingsRouter(settingsController, authMiddleware);
     const lgaLogoRouter = new LgaLogoRouter(lgaLogoController, authMiddleware);
-    const partnerRouter = new PartnerRouter(
-      partnerController,
-      authMiddleware,
-      webhookMiddleware,
-      requestDumpMiddleware
-    );
+    const partnerRouter = new PartnerRouter(partnerController, webhookMiddleware, requestDumpMiddleware);
+    const transactionRouter = new TransactionRouter(transactionController, authMiddleware);
 
     this.instance.use(`${API_PREFIX}/auth`, authRouter.getRouter());
     this.instance.use(`${API_PREFIX}/application`, applicationRouter.getRouter());
@@ -231,6 +230,7 @@ class App {
     this.instance.use(API_PREFIX, locationRouter.getRouter());
     this.instance.use(`${API_PREFIX}/signatory`, signatoryRouter.getRouter());
     this.instance.use(`${API_PREFIX}/partner`, partnerRouter.getRouter());
+    this.instance.use(`${API_PREFIX}/transaction`, transactionRouter.getRouter());
     this.instance.use(`${API_PREFIX}/settings`, settingsRouter.getRouter());
     this.instance.use(`${API_PREFIX}/lga-logo`, lgaLogoRouter.getRouter());
   }

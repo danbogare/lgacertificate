@@ -48,4 +48,8 @@ const transactionSchema = new Schema<ITransaction>(
   { timestamps: true }
 );
 
+// Payment status lookups take the latest attempt for an application or certificate
+transactionSchema.index({ application: 1, createdAt: -1 });
+transactionSchema.index({ certificate: 1, createdAt: -1 });
+
 export const Transaction = mongoose.model<ITransaction>("Transaction", transactionSchema);

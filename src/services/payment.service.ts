@@ -11,7 +11,7 @@ import { IPartnerTransactionRepository } from "../repositories/partnerTransactio
 import { IFlutterwaveService } from "./flutterwave.service";
 import { IPartnerPaymentService } from "./partner-payment.service";
 import { ICryptoService } from "./crypto.service";
-import { IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
 import { BadRequestError, NotFoundError, PaymentProviderError } from "../errors/error";
 import { IPaymentSettingsService } from "./payment-settings.service";
 
@@ -47,6 +47,12 @@ export type FlutterwaveVerification =
   | { alreadyVerified: true; transaction: ITransaction }
   | { alreadyVerified: false; transaction: ITransaction; transactionId: number; providerRef?: string };
 
+export interface IPaymentStatus {
+  status: TransactionStatus;
+  paymentMethod: CheckoutMethod;
+  transaction: ITransaction | IPartnerTransaction;
+}
+
 export interface IPaymentService {
   startFlutterwaveCheckout(checkout: IFlutterwaveCheckout): Promise<IFlutterwaveCheckoutResult>;
   startPartnerCheckout(payer: IPartnerPayer, item: TransactionType): Promise<IPartnerCheckoutResult>;
@@ -57,7 +63,7 @@ export interface IPaymentService {
     verification: Extract<FlutterwaveVerification, { alreadyVerified: false }>,
     session?: ClientSession
   ): Promise<void>;
-  getPartnerTransaction(payerId: string, sourceId: string, source?: string): Promise<IPartnerTransaction>;
+  getPaymentStatus(payerId: string, sourceId: string, source?: string): Promise<IPaymentStatus>;
 }
 
 export class PaymentService implements IPaymentService {
@@ -183,25 +189,73 @@ export class PaymentService implements IPaymentService {
     await this.transactionRepository.save(transaction, session);
   }
 
-  // sourceId is an application or certificate id; without a source both are tried
-  public async getPartnerTransaction(payerId: string, sourceId: string, source?: string): Promise<IPartnerTransaction> {
+  // sourceId is an application or certificate id; without a source both are tried. Online and transfer
+  // attempts are looked at together: a successful one wins, otherwise the most recent attempt is reported.
+  public async getPaymentStatus(payerId: string, sourceId: string, source?: string): Promise<IPaymentStatus> {
     if (!mongoose.isValidObjectId(sourceId)) throw new BadRequestError("Invalid sourceId");
 
-    let transaction: IPartnerTransaction | null;
+    let attempts: IPaymentStatus[];
     if (!source) {
-      transaction =
-        (await this.partnerTransactionRepository.findByApplicationId(sourceId)) ??
-        (await this.partnerTransactionRepository.findByCertificateId(sourceId));
-    } else if (source === TransactionType.APPLICATION) {
-      transaction = await this.partnerTransactionRepository.findByApplicationId(sourceId);
-    } else if (source === TransactionType.CERTIFICATE) {
-      transaction = await this.partnerTransactionRepository.findByCertificateId(sourceId);
+      attempts = await this.findPaymentAttempts(TransactionType.APPLICATION, sourceId, payerId);
+      if (attempts.length === 0) {
+        attempts = await this.findPaymentAttempts(TransactionType.CERTIFICATE, sourceId, payerId);
+      }
+    } else if (source === TransactionType.APPLICATION || source === TransactionType.CERTIFICATE) {
+      attempts = await this.findPaymentAttempts(source, sourceId, payerId);
     } else {
       throw new BadRequestError("Invalid source type");
     }
 
-    // Other people's transactions look the same as missing ones
-    if (!transaction || transaction.payerId.toString() !== payerId) throw new NotFoundError("Transaction not found");
-    return transaction;
+    if (attempts.length === 0) throw new NotFoundError("Transaction not found");
+
+    return (
+      attempts.find((attempt) => attempt.status === TransactionStatus.SUCCESSFUL) ??
+      attempts.reduce((latest, attempt) => (createdAt(attempt) > createdAt(latest) ? attempt : latest))
+    );
+  }
+
+  // Other people's transactions are left out, so they look the same as missing ones
+  private async findPaymentAttempts(
+    type: TransactionType,
+    sourceId: string,
+    payerId: string
+  ): Promise<IPaymentStatus[]> {
+    const [online, transfer] =
+      type === TransactionType.APPLICATION
+        ? await Promise.all([
+            this.transactionRepository.findLatestByApplication(sourceId),
+            this.partnerTransactionRepository.findByApplicationId(sourceId),
+          ])
+        : await Promise.all([
+            this.transactionRepository.findLatestByCertificate(sourceId),
+            this.partnerTransactionRepository.findByCertificateId(sourceId),
+          ]);
+
+    const attempts: IPaymentStatus[] = [];
+    if (online && online.user.toString() === payerId) {
+      attempts.push({
+        status: (online.status as TransactionStatus) ?? TransactionStatus.PENDING,
+        paymentMethod: CheckoutMethod.ONLINE,
+        transaction: online,
+      });
+    }
+    if (transfer && transfer.payerId.toString() === payerId) {
+      attempts.push({
+        status: PARTNER_STATUS[transfer.status] ?? TransactionStatus.PENDING,
+        paymentMethod: CheckoutMethod.TRANSFER,
+        transaction: transfer,
+      });
+    }
+    return attempts;
   }
 }
+
+// Partner statuses are reported the same way as Flutterwave ones
+const PARTNER_STATUS: Record<string, TransactionStatus> = {
+  [PaymentStatus.SUCCESS]: TransactionStatus.SUCCESSFUL,
+  [PaymentStatus.PENDING]: TransactionStatus.PENDING,
+  [PaymentStatus.FAILED]: TransactionStatus.FAILED,
+};
+
+const createdAt = ({ transaction }: IPaymentStatus): number =>
+  new Date((transaction as { createdAt?: Date }).createdAt ?? 0).getTime();
