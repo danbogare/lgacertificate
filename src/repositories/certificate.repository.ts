@@ -32,6 +32,8 @@ export interface ICertificateRepository {
   create(data: Partial<ICertificate>, session?: ClientSession): Promise<ICertificate>;
   save(certificate: ICertificate, session?: ClientSession): Promise<ICertificate>;
   clearPendingVerificationPayment(ids: Types.ObjectId[]): Promise<void>;
+  recordVerificationCodeUse(id: unknown, verificationCode: string, maxUses: number): Promise<number | null>;
+  clearVerificationCode(id: unknown, verificationCode: string): Promise<void>;
 }
 
 export class CertificateRepository implements ICertificateRepository {
@@ -116,6 +118,38 @@ export class CertificateRepository implements ICertificateRepository {
       .updateMany(
         { _id: { $in: ids }, isVerificationCodeGenerated: { $ne: true } },
         { $set: { isVerificationPaymentPending: false } }
+      )
+      .exec();
+  }
+
+  // Counts a use atomically so concurrent lookups cannot exceed the limit; null when the code is used up
+  public async recordVerificationCodeUse(id: unknown, verificationCode: string, maxUses: number): Promise<number | null> {
+    const certificate = await this.certificateModel
+      .findOneAndUpdate(
+        // $not also matches certificates created before the counter existed
+        { _id: id, verificationCode, verificationCodeUses: { $not: { $gte: maxUses } } },
+        { $inc: { verificationCodeUses: 1 } },
+        { new: true, projection: { verificationCodeUses: 1 } }
+      )
+      .lean()
+      .exec();
+
+    return certificate ? (certificate.verificationCodeUses as number) : null;
+  }
+
+  // Only clears the code that was used, in case a new one was issued in between
+  public async clearVerificationCode(id: unknown, verificationCode: string): Promise<void> {
+    await this.certificateModel
+      .updateOne(
+        { _id: id, verificationCode },
+        {
+          $set: {
+            verificationCode: null,
+            emailOfVerification: null,
+            isVerificationCodeGenerated: false,
+            verificationCodeUses: 0,
+          },
+        }
       )
       .exec();
   }

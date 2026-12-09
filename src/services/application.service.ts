@@ -53,8 +53,8 @@ export interface IPaginatedApplications {
 }
 
 export type ApplicationCheckoutResult =
-  | { paymentMethod: CheckoutMethod.ONLINE; txRef: string; paymentLink: string }
-  | { paymentMethod: CheckoutMethod.TRANSFER; applicationId: unknown; paymentData: unknown };
+  | { paymentMethod: CheckoutMethod.ONLINE; amount: number; txRef: string; paymentLink: string }
+  | { paymentMethod: CheckoutMethod.TRANSFER; amount: number; applicationId: unknown; paymentData: unknown };
 
 export type ApplicationReviewResult =
   | { approved: true; certificateHash: string; application: IApplication }
@@ -215,7 +215,12 @@ export class ApplicationService implements IApplicationService {
         await this.recordFlutterwaveTransaction(user, application, checkout, session);
       });
 
-      return { paymentMethod, txRef: checkout.transactionRef, paymentLink: checkout.paymentLink };
+      return {
+        paymentMethod,
+        amount: checkout.amount,
+        txRef: checkout.transactionRef,
+        paymentLink: checkout.paymentLink,
+      };
     }
 
     const payer = this.getPartnerPayer(application.fullNames);
@@ -227,7 +232,7 @@ export class ApplicationService implements IApplicationService {
       await this.recordPartnerTransaction(user, application, checkout, session);
     });
 
-    return { paymentMethod, applicationId: application._id, paymentData: checkout.paymentData };
+    return { paymentMethod, amount: checkout.amount, applicationId: application._id, paymentData: checkout.paymentData };
   }
 
   public async verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult> {

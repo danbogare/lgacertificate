@@ -4,6 +4,8 @@ export interface ICertificate extends Document {
   certificateRef: string;
   certificateHash: string;
   verificationCode?: string | null | undefined;
+  // Successful lookups of the current code; it is cleared once this reaches the limit
+  verificationCodeUses?: number;
   emailOfVerification?: string | null | undefined;
   isVerificationCodeGenerated?: boolean;
   isVerificationPaymentPending?: boolean;
@@ -21,7 +23,8 @@ const certificateSchema = new Schema<ICertificate>(
     certificateRef: { type: String, unique: true, required: true },
     certificateHash: { type: String, required: true },
     verificationCode: { type: String },
-    emailOfVerification: { type: String },
+    verificationCodeUses: { type: Number, default: 0 },
+    emailOfVerification: { type: String, lowercase: true, trim: true },
     isRevoked: { type: Boolean, default: false },
     revocationReason: { type: String },
     revokedBy: { type: Schema.Types.ObjectId, ref: "Admin" },

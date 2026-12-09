@@ -2,13 +2,12 @@ import { Request, Response } from "express";
 import { ICertificateService } from "../services/certificate.service";
 import { IUser } from "../models/user.model";
 import { IAdmin } from "../models/admin.model";
-import { IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
 import { successResponse } from "../utils/response";
 import { getAuditContext } from "../utils/request";
 
 export interface ICertificateController {
   requestVerificationCode: (req: Request, res: Response) => Promise<void>;
-  partnerRequestVerificationCode: (req: Request, res: Response) => Promise<void>;
   verifyVerificationPayment: (req: Request, res: Response) => Promise<void>;
   confirmVerificationCode: (req: Request, res: Response) => Promise<void>;
   verifyCertificateHash: (req: Request, res: Response) => Promise<void>;
@@ -16,7 +15,6 @@ export interface ICertificateController {
   getCertificateById: (req: Request, res: Response) => Promise<void>;
   getCertificatesByAdmin: (req: Request, res: Response) => Promise<void>;
   getCertificates: (req: Request, res: Response) => Promise<void>;
-  nullifyVerificationCode: (req: Request, res: Response) => Promise<void>;
   revokeCertificate: (req: Request, res: Response) => Promise<void>;
 }
 
@@ -27,20 +25,15 @@ export class CertificateController implements ICertificateController {
     const result = await this.certificateService.requestVerificationCode(
       req.user as IUser,
       req.params.id as string,
-      req.body.email
+      req.body.email,
+      req.body.paymentMethod as CheckoutMethod
     );
 
-    successResponse(res, "redirect to payment link", result);
-  };
-
-  public partnerRequestVerificationCode = async (req: Request, res: Response): Promise<void> => {
-    const result = await this.certificateService.partnerRequestVerificationCode(
-      req.user as IUser,
-      req.params.id as string,
-      req.body.email
-    );
-
-    successResponse(res, "Dynamic partner account created successfully.", result);
+    const message =
+      result.paymentMethod === CheckoutMethod.ONLINE
+        ? "redirect to payment link"
+        : "Dynamic partner account created successfully.";
+    successResponse(res, message, result);
   };
 
   // Flutterwave redirects the payer here after checkout
@@ -99,12 +92,6 @@ export class CertificateController implements ICertificateController {
     const certificates = await this.certificateService.getUserCertificates(req.user as IUser);
 
     successResponse(res, "Certificates retrieved successfully", { certificates });
-  };
-
-  public nullifyVerificationCode = async (req: Request, res: Response): Promise<void> => {
-    await this.certificateService.nullifyVerificationCode(String(req.query.ref || ""));
-
-    successResponse(res, "Verification Code nullified successfully", {});
   };
 
   public revokeCertificate = async (req: Request, res: Response): Promise<void> => {

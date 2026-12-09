@@ -244,7 +244,9 @@ export class AdminService implements IAdminService {
     if (payload.lga && !isValidLga(HOME_STATE, payload.lga)) {
       throw new BadRequestError("Invalid LGA for the selected state");
     }
-    if (payload.email && payload.email !== admin.email) await this.assertEmailAvailable(payload.email);
+    if (payload.email && payload.email.trim().toLowerCase() !== admin.email) {
+      await this.assertEmailAvailable(payload.email);
+    }
 
     // Only the signup fields can change; ones left out keep their saved values
     const changes = Object.fromEntries(

@@ -26,7 +26,7 @@ export interface IAdmin extends Document {
 const adminSchema = new Schema<IAdmin>({
   firstName: { type: String, required: true },
   lastName: { type: String, required: true },
-  email: { type: String, unique: true, required: true },
+  email: { type: String, unique: true, required: true, lowercase: true, trim: true },
   phone: { type: String },
   role: { type: String, enum: Object.values(AdminRole), default: AdminRole.ADMIN },
   password: { type: String, required: true },

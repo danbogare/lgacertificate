@@ -14,12 +14,15 @@ import { IMailService } from "./mail.service";
 import { IAuditService } from "./audit.service";
 import { IAuditContext } from "../interfaces/audit.interface";
 import { AuditAction, AuditTargetType } from "../models/auditLog.model";
-import { IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
+import { CheckoutMethod, IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
 import { getLgaCode, getStateCode } from "../utils/lga-codes";
 import { isIssuingOfficial, issuingLga, isSuperAdmin, officialLgaFilter, reviewerFieldsFor } from "../utils/admin-scope";
 import { runInTransaction } from "../utils/transaction";
 import { splitFullNames } from "../utils/format";
+
+// A second lookup is allowed in case the first response is lost to a network error
+const MAX_VERIFICATION_CODE_USES = 2;
 
 export interface ICertificateServiceConfig {
   apiUrl: string;
@@ -36,20 +39,23 @@ export interface ICertificateViewer {
   admin?: IAdmin;
 }
 
+export type VerificationCheckoutResult =
+  | { paymentMethod: CheckoutMethod.ONLINE; amount: number; txRef: string; paymentLink: string }
+  | { paymentMethod: CheckoutMethod.TRANSFER; amount: number; certificateId: unknown; paymentData: unknown };
+
 export interface ICertificateService {
   issueCertificate(application: IApplication, session?: ClientSession): Promise<IIssuedCertificate>;
-  requestVerificationCode(user: IUser, applicationId: string, email: string): Promise<{ txRef: string; paymentLink: string }>;
-  partnerRequestVerificationCode(
+  requestVerificationCode(
     user: IUser,
     applicationId: string,
-    email: string
-  ): Promise<{ certificateId: unknown; paymentData: unknown }>;
+    email: string,
+    paymentMethod: CheckoutMethod
+  ): Promise<VerificationCheckoutResult>;
   verifyVerificationPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
   completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void>;
   confirmVerificationCode(code: string): Promise<{ ref: string; certificate: ICertificate }>;
   getUserCertificates(user: IUser): Promise<unknown[]>;
   getCertificateByApplicationId(user: IUser, id: string): Promise<unknown>;
-  nullifyVerificationCode(ref: string): Promise<void>;
   isCertificateHashValid(hash: string): Promise<boolean>;
   revokeCertificate(admin: IAdmin, id: string, revocationReason: string | undefined, context: IAuditContext): Promise<void>;
   getCertificatesForAdmin(admin: IAdmin): Promise<unknown[]>;
@@ -91,39 +97,43 @@ export class CertificateService implements ICertificateService {
     return { certificateRef, certificateHash };
   }
 
-  public async requestVerificationCode(user: IUser, applicationId: string, email: string) {
+  // Also used to pay again when an earlier checkout was abandoned or its transfer account expired
+  public async requestVerificationCode(
+    user: IUser,
+    applicationId: string,
+    email: string,
+    paymentMethod: CheckoutMethod
+  ): Promise<VerificationCheckoutResult> {
     const certificate = await this.findCertificateAwaitingCode(user, applicationId);
 
-    const { transactionRef, amount, paymentLink } = await this.paymentService.startFlutterwaveCheckout({
-      item: TransactionType.CERTIFICATE,
-      redirectUrl: `${this.config.apiUrl}/api/v1/certificate/payment/verify`,
-      title: "LGA Certificate Verification Payment",
-      customer: { email: user.email, name: `${user.firstName} ${user.lastName}`, phone: user.phone },
-    });
+    if (paymentMethod === CheckoutMethod.ONLINE) {
+      const { transactionRef, amount, paymentLink } = await this.paymentService.startFlutterwaveCheckout({
+        item: TransactionType.CERTIFICATE,
+        redirectUrl: `${this.config.apiUrl}/api/v1/certificate/payment/verify`,
+        title: "LGA Certificate Verification Payment",
+        customer: { email: user.email, name: `${user.firstName} ${user.lastName}`, phone: user.phone },
+      });
 
-    await runInTransaction(async (session) => {
-      certificate.isVerificationPaymentPending = true;
-      certificate.pendingPaymentLink = paymentLink;
-      certificate.emailOfVerification = email;
-      await this.certificateRepository.save(certificate, session);
+      await runInTransaction(async (session) => {
+        certificate.isVerificationPaymentPending = true;
+        certificate.pendingPaymentLink = paymentLink;
+        certificate.emailOfVerification = email;
+        await this.certificateRepository.save(certificate, session);
 
-      await this.paymentService.recordTransaction(
-        {
-          transactionRef,
-          amount: amount.toString(),
-          transactionType: TransactionType.CERTIFICATE,
-          user: user._id as any,
-          certificate: certificate._id as any,
-        },
-        session
-      );
-    });
+        await this.paymentService.recordTransaction(
+          {
+            transactionRef,
+            amount: amount.toString(),
+            transactionType: TransactionType.CERTIFICATE,
+            user: user._id as any,
+            certificate: certificate._id as any,
+          },
+          session
+        );
+      });
 
-    return { txRef: transactionRef, paymentLink };
-  }
-
-  public async partnerRequestVerificationCode(user: IUser, applicationId: string, email: string) {
-    const certificate = await this.findCertificateAwaitingCode(user, applicationId);
+      return { paymentMethod, amount, txRef: transactionRef, paymentLink };
+    }
 
     const application = await this.applicationRepository.findById(applicationId);
     if (!application) throw new NotFoundError("No application found for user");
@@ -155,7 +165,7 @@ export class CertificateService implements ICertificateService {
       );
     });
 
-    return { certificateId: certificate._id, paymentData };
+    return { paymentMethod, amount, certificateId: certificate._id, paymentData };
   }
 
   public async verifyVerificationPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult> {
@@ -220,6 +230,16 @@ export class CertificateService implements ICertificateService {
       throw new BadRequestError("Certificate not verified");
     }
 
+    const uses = await this.certificateRepository.recordVerificationCodeUse(
+      certificate._id,
+      stored,
+      MAX_VERIFICATION_CODE_USES
+    );
+    if (uses === null) throw new BadRequestError("Certificate not verified");
+    if (uses >= MAX_VERIFICATION_CODE_USES) {
+      await this.certificateRepository.clearVerificationCode(certificate._id, stored);
+    }
+
     return { ref: certificateRef, certificate };
   }
 
@@ -239,19 +259,6 @@ export class CertificateService implements ICertificateService {
 
     // GET /certificate/:id shares this path, so the id may also be a certificate id
     return await this.getCertificateById(applicationId, { user });
-  }
-
-  public async nullifyVerificationCode(ref: string): Promise<void> {
-    const certificateRef = ref.trim();
-    if (!certificateRef) throw new BadRequestError("Invalid Request");
-
-    const certificate = await this.certificateRepository.findByRef(certificateRef);
-    if (!certificate) throw new NotFoundError("Certificate not found");
-
-    certificate.verificationCode = null;
-    certificate.emailOfVerification = null;
-    certificate.isVerificationCodeGenerated = false;
-    await this.certificateRepository.save(certificate);
   }
 
   // Recomputes the hash so a certificate whose details were tampered with fails verification
@@ -353,6 +360,7 @@ export class CertificateService implements ICertificateService {
     certificate.isVerificationPaymentPending = false;
     certificate.isVerificationCodeGenerated = true;
     certificate.verificationCode = `${certificate.certificateRef}-${this.cryptoService.generateRandomString(7)}`;
+    certificate.verificationCodeUses = 0;
     certificate.pendingPaymentLink = null;
   }
 }

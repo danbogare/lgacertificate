@@ -3,8 +3,7 @@ import { ICertificateController } from "../controllers/certificate.controller";
 import { IAuthMiddleware } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validation.middleware";
 import { asyncHandler } from "../middlewares/async-handler.middleware";
-import { emailSchema } from "../validators/common.validator";
-import { revocationReasonSchema } from "../validators/certificate.validator";
+import { revocationReasonSchema, verificationPaymentSchema } from "../validators/certificate.validator";
 
 // Mounted at /api/v1 because the routes span both /certificate and /certificates
 export class CertificateRouter {
@@ -25,17 +24,12 @@ export class CertificateRouter {
     const requireUser = asyncHandler(this.authMiddleware.requireUser);
     const requireAdmin = asyncHandler(this.authMiddleware.requireAdmin);
 
+    // Online (Flutterwave) or transfer (partner account), picked by paymentMethod
     this.router.post(
       "/certificate/request-verification/:id",
       requireUser,
-      validate(emailSchema),
+      validate(verificationPaymentSchema),
       asyncHandler(this.certificateController.requestVerificationCode)
-    );
-    this.router.post(
-      "/certificate/partner/request-verification/:id",
-      requireUser,
-      validate(emailSchema),
-      asyncHandler(this.certificateController.partnerRequestVerificationCode)
     );
 
     // Public: payment redirect and third-party verification
@@ -52,10 +46,6 @@ export class CertificateRouter {
     this.router.get("/certificate/admin/:id", requireAdmin, asyncHandler(this.certificateController.getCertificateById));
     this.router.get("/certificates/admin", requireAdmin, asyncHandler(this.certificateController.getCertificatesByAdmin));
     this.router.get("/certificates", requireUser, asyncHandler(this.certificateController.getCertificates));
-    this.router.delete(
-      "/certificate/nullify-verification",
-      asyncHandler(this.certificateController.nullifyVerificationCode)
-    );
     this.router.put(
       "/certificate/revoke/:id",
       requireAdmin,
