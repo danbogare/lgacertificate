@@ -9,6 +9,8 @@ export enum AuditAction {
   PASSWORD_RESET_FAILED = "password_reset_failed",
   PASSWORD_CHANGED = "password_changed",
   ADMIN_CREATED = "admin_created",
+  ADMIN_UPDATED = "admin_updated",
+  ADMIN_DELETED = "admin_deleted",
   APPLICATION_APPROVED = "application_approved",
   APPLICATION_REJECTED = "application_rejected",
   CERTIFICATE_REVOKED = "certificate_revoked",

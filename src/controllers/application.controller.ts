@@ -6,6 +6,7 @@ import { IAdmin } from "../models/admin.model";
 import { IApplicationListQuery } from "../interfaces/application.interface";
 import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
 import { pickUploadedFiles } from "../middlewares/upload.middleware";
+import { BadRequestError } from "../errors/error";
 import { successResponse } from "../utils/response";
 import { getAuditContext } from "../utils/request";
 
@@ -49,7 +50,11 @@ export class ApplicationController implements IApplicationController {
       uploads
     );
 
-    successResponse(res, "application updated, awaiting payment", { application });
+    const message =
+      application.status === ApplicationStatus.PENDING_PAYMENT
+        ? "application updated, awaiting payment"
+        : "application updated, awaiting approval";
+    successResponse(res, message, { application });
   };
 
   public payForApplication = async (req: Request, res: Response): Promise<void> => {
@@ -127,11 +132,15 @@ export class ApplicationController implements IApplicationController {
   };
 
   // ?approve=true approves; anything else rejects and requires a rejectionReason
+  // ?approve=true approves; ?approve=false rejects and needs a rejectionReason in the body
   public reviewApplication = async (req: Request, res: Response): Promise<void> => {
+    const { approve } = req.query;
+    if (approve !== "true" && approve !== "false") throw new BadRequestError("approve must be true or false");
+
     const result = await this.applicationService.reviewApplication(
       req.admin as IAdmin,
       req.params.id as string,
-      req.query.approve === "true",
+      approve === "true",
       req.body.rejectionReason,
       getAuditContext(req)
     );

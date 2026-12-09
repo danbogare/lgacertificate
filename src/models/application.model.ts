@@ -34,6 +34,8 @@ export interface IApplication extends Document {
   user: Types.ObjectId; // reference to User model
   approvedBy?: Types.ObjectId | null;
   rejectedBy?: Types.ObjectId | null;
+  // Shown to the applicant so they know what to fix before resubmitting
+  rejectionReason?: string | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -76,6 +78,7 @@ const applicationSchema = new Schema<IApplication>(
       type: Schema.Types.ObjectId,
       ref: "Admin",
     },
+    rejectionReason: { type: String, default: null },
   },
   { timestamps: true }
 );

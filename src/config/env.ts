@@ -34,6 +34,8 @@ export interface ICloudinaryConfig {
 export interface IFlutterwaveConfig {
   uri: string;
   secret: string;
+  // Secret hash set under Settings > Webhooks on the Flutterwave dashboard
+  webhookHash: string;
 }
 
 // Processing charge passed on to the payer. percent and vatPercent are percentages (2 = 2%).
@@ -163,6 +165,7 @@ export const env: EnvConfig = {
   flutterwave: {
     uri: process.env.FLW_URI ?? "",
     secret: process.env.FLW_SECRET ?? "",
+    webhookHash: process.env.FLW_WEBHOOK_HASH ?? "",
   },
   partner: {
     baseUrl: process.env.PARTNER_BASE_URL ?? "",

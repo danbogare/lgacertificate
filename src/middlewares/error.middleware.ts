@@ -18,6 +18,7 @@ export class ErrorMiddleware {
     res.status(statusCode).json({
       success: false,
       message: error?.message || "Internal Server Error",
+      ...(error instanceof AppError && error.code ? { code: error.code } : {}),
     });
   };
 

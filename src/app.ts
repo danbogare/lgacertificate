@@ -58,6 +58,7 @@ import { CertificateController } from "./controllers/certificate.controller";
 import { SignatoryController } from "./controllers/signatory.controller";
 import { LocationController } from "./controllers/location.controller";
 import { PartnerController } from "./controllers/partner.controller";
+import { FlutterwaveController } from "./controllers/flutterwave.controller";
 import { TransactionController } from "./controllers/transaction.controller";
 import { AuditController } from "./controllers/audit.controller";
 import { SettingsController } from "./controllers/settings.controller";
@@ -69,13 +70,14 @@ import { CertificateRouter } from "./routes/certificate.route";
 import { SignatoryRouter } from "./routes/signatory.route";
 import { LocationRouter } from "./routes/location.route";
 import { PartnerRouter } from "./routes/partner.route";
+import { FlutterwaveRouter } from "./routes/flutterwave.route";
 import { TransactionRouter } from "./routes/transaction.route";
 import { SettingsRouter } from "./routes/settings.route";
 import { LgaLogoRouter } from "./routes/lga-logo.route";
 
 const API_PREFIX = "/api/v1";
-// Called server-to-server by the partner, so browser-oriented checks don't apply
-const PARTNER_WEBHOOK_PATH = `${API_PREFIX}/partner/webhook`;
+// Called server-to-server by payment providers, so browser-oriented checks don't apply
+const WEBHOOK_PATHS = [`${API_PREFIX}/partner/webhook`, `${API_PREFIX}/flutterwave/webhook`];
 
 class App {
   public readonly instance: Application;
@@ -107,10 +109,10 @@ class App {
 
     const apiRateLimiter = createRateLimiter({ windowMs: 60_000, max: 300 });
     this.instance.use((req, res, next) =>
-      req.path === PARTNER_WEBHOOK_PATH ? next() : blockAutomatedClients(req, res, next)
+      WEBHOOK_PATHS.includes(req.path) ? next() : blockAutomatedClients(req, res, next)
     );
     this.instance.use(API_PREFIX, (req, res, next) =>
-      req.originalUrl.startsWith(PARTNER_WEBHOOK_PATH) ? next() : apiRateLimiter(req, res, next)
+      WEBHOOK_PATHS.some((path) => req.originalUrl.startsWith(path)) ? next() : apiRateLimiter(req, res, next)
     );
 
     this.instance.use(cors());
@@ -190,12 +192,17 @@ class App {
       certificateRepository,
       applicationService,
       certificateService,
-      partnerPaymentService
+      partnerPaymentService,
+      paymentService
     );
 
     // middlewares
     const authMiddleware = new AuthMiddleware(cryptoService, userRepository, adminRepository);
-    const webhookMiddleware = new WebhookMiddleware(env.partner.webhookSecret, env.partner.webhookIps);
+    const webhookMiddleware = new WebhookMiddleware(
+      env.partner.webhookSecret,
+      env.partner.webhookIps,
+      env.flutterwave.webhookHash
+    );
     const requestDumpMiddleware = new RequestDumpMiddleware(requestDumpRepository);
 
     // controllers
@@ -206,6 +213,7 @@ class App {
     const signatoryController = new SignatoryController(signatoryService);
     const locationController = new LocationController(locationService);
     const partnerController = new PartnerController(webhookService);
+    const flutterwaveController = new FlutterwaveController(webhookService);
     const transactionController = new TransactionController(paymentService);
     const auditController = new AuditController(auditService);
     const settingsController = new SettingsController(paymentSettingsService);
@@ -221,6 +229,7 @@ class App {
     const settingsRouter = new SettingsRouter(settingsController, authMiddleware);
     const lgaLogoRouter = new LgaLogoRouter(lgaLogoController, authMiddleware);
     const partnerRouter = new PartnerRouter(partnerController, webhookMiddleware, requestDumpMiddleware);
+    const flutterwaveRouter = new FlutterwaveRouter(flutterwaveController, webhookMiddleware, requestDumpMiddleware);
     const transactionRouter = new TransactionRouter(transactionController, authMiddleware);
 
     this.instance.use(`${API_PREFIX}/auth`, authRouter.getRouter());
@@ -230,6 +239,7 @@ class App {
     this.instance.use(API_PREFIX, locationRouter.getRouter());
     this.instance.use(`${API_PREFIX}/signatory`, signatoryRouter.getRouter());
     this.instance.use(`${API_PREFIX}/partner`, partnerRouter.getRouter());
+    this.instance.use(`${API_PREFIX}/flutterwave`, flutterwaveRouter.getRouter());
     this.instance.use(`${API_PREFIX}/transaction`, transactionRouter.getRouter());
     this.instance.use(`${API_PREFIX}/settings`, settingsRouter.getRouter());
     this.instance.use(`${API_PREFIX}/lga-logo`, lgaLogoRouter.getRouter());

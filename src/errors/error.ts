@@ -1,7 +1,9 @@
 export class AppError extends Error {
   constructor(
     public statusCode: number,
-    message: string
+    message: string,
+    // Lets clients react to a specific error without matching on the message
+    public code?: string
   ) {
     super(message);
   }
@@ -46,6 +48,13 @@ export class TooManyRequestsError extends AppError {
 export class InvalidCredentialError extends AppError {
   constructor(message: string = "Invalid credentials") {
     super(400, message);
+  }
+}
+
+// The account still has its emailed password, so login is refused until it is replaced
+export class PasswordChangeRequiredError extends AppError {
+  constructor() {
+    super(400, "You must change your password before you can log in", "PASSWORD_CHANGE_REQUIRED");
   }
 }
 

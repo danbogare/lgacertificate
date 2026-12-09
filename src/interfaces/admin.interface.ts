@@ -7,3 +7,9 @@ export interface ICreateAdminPayload {
   lga: string;
   phone: string;
 }
+
+export interface IAdminListQuery {
+  page?: string;
+  limit?: string;
+  lga?: string;
+}

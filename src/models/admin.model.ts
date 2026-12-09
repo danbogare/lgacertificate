@@ -19,6 +19,8 @@ export interface IAdmin extends Document {
   stateOfOrigin: string;
   lga?: string;
   staffID?: string;
+  // Removed officials are kept so the applications they reviewed still show who reviewed them
+  deletedAt?: Date | null;
 }
 
 const adminSchema = new Schema<IAdmin>({
@@ -35,6 +37,7 @@ const adminSchema = new Schema<IAdmin>({
   staffID: { type: String },
   resetPasswordOTP: {type: String},
   resetPasswordExpire: {type: Date},
+  deletedAt: { type: Date, default: null },
 }, { timestamps: true });
 
 export const Admin = mongoose.model<IAdmin>("Admin", adminSchema);

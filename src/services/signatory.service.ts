@@ -51,17 +51,10 @@ export class SignatoryService implements ISignatoryService {
 
     const signatures = await this.uploadSignatures(chairmanSignature, secretarySignature);
 
-    const signatory = await this.signatoryRepository.create({
-      lga: payload.lga,
-      chairmanName: payload.chairmanName,
-      secretaryName: payload.secretaryName,
-      ...signatures,
-    });
+    const names = signatoryNames(payload);
+    const signatory = await this.signatoryRepository.create({ lga: payload.lga, ...names, ...signatures });
 
-    await this.recordChange(admin, AuditAction.SIGNATORY_CREATED, signatory, context, {
-      chairmanName: payload.chairmanName,
-      secretaryName: payload.secretaryName,
-    });
+    await this.recordChange(admin, AuditAction.SIGNATORY_CREATED, signatory, context, names);
 
     return signatory;
   }
@@ -83,16 +76,13 @@ export class SignatoryService implements ISignatoryService {
     await this.deleteSignatures(existing);
     const signatures = await this.uploadSignatures(chairmanSignature, secretarySignature);
 
-    const previous = await this.signatoryRepository.updateByLga(payload.lga, {
-      chairmanName: payload.chairmanName,
-      secretaryName: payload.secretaryName,
-      ...signatures,
-    });
+    // An update replaces the whole signatory, so a name left out is cleared
+    const names = signatoryNames(payload);
+    const previous = await this.signatoryRepository.updateByLga(payload.lga, { ...names, ...signatures });
 
     await this.recordChange(admin, AuditAction.SIGNATORY_UPDATED, existing, context, {
       previous: { chairmanName: existing.chairmanName, secretaryName: existing.secretaryName },
-      chairmanName: payload.chairmanName,
-      secretaryName: payload.secretaryName,
+      ...names,
     });
 
     return previous;
@@ -192,3 +182,9 @@ export class SignatoryService implements ISignatoryService {
     ]);
   }
 }
+
+// Blank names are stored as null
+const signatoryNames = ({ chairmanName, secretaryName }: ISignatoryPayload) => ({
+  chairmanName: chairmanName?.trim() || null,
+  secretaryName: secretaryName?.trim() || null,
+});

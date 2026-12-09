@@ -7,6 +7,7 @@ import { IApplicationRepository } from "../repositories/application.repository";
 import { IUserRepository } from "../repositories/user.repository";
 import { ICertificateService } from "./certificate.service";
 import {
+  ConfirmedFlutterwavePayment,
   IFlutterwaveCheckoutResult,
   IPartnerCheckoutResult,
   IPartnerPayer,
@@ -73,6 +74,7 @@ export interface IApplicationService {
     paymentMethod: CheckoutMethod
   ): Promise<ApplicationCheckoutResult>;
   verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
+  completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void>;
   getUserApplications(user: IUser): Promise<IApplication[]>;
   getUserApplication(user: IUser, applicationId: string): Promise<IApplication>;
   getApplicationForAdmin(admin: IAdmin, applicationId: string): Promise<IApplication>;
@@ -130,25 +132,31 @@ export class ApplicationService implements IApplicationService {
     });
   }
 
-  // Only unpaid applications can change. Fields left out keep their saved values,
-  // and a new upload replaces the old file.
+  // Anything short of approved can change. A rejected application goes back to the review queue
+  // without a new payment, so the applicant can fix what it was rejected for. Fields left out keep
+  // their saved values, and a new upload replaces the old file.
   public async updateApplication(
     user: IUser,
     applicationId: string,
     payload: Partial<ICreateApplicationPayload>,
     uploads: IApplicationUploads
   ): Promise<IApplication> {
-    const application = await this.findUnpaidApplication(user, applicationId);
+    const application = await this.findOwnApplication(user, applicationId);
+    if (application.status === ApplicationStatus.APPROVED) {
+      throw new BadRequestError("an approved application can no longer be updated");
+    }
+    const isResubmission = application.status === ApplicationStatus.REJECTED;
 
     this.assertUploadTypes(uploads);
     const dateOfBirth = payload.dateOfBirth ? this.parseDateOfBirth(payload.dateOfBirth) : application.dateOfBirth;
 
-    if (
-      payload.nin &&
-      payload.nin !== application.nin &&
-      (await this.applicationRepository.findAwaitingReviewByNin(payload.nin))
-    ) {
-      throw new BadRequestError("Existing application pending");
+    // Only one application per NIN can await review, and a resubmission rejoins the queue
+    const nin = payload.nin ?? application.nin;
+    if (nin && (isResubmission || nin !== application.nin)) {
+      const awaitingReview = await this.applicationRepository.findAwaitingReviewByNin(nin);
+      if (awaitingReview && String(awaitingReview._id) !== String(application._id)) {
+        throw new BadRequestError("Existing application pending");
+      }
     }
 
     const [passport, doc] = await Promise.all([
@@ -177,8 +185,16 @@ export class ApplicationService implements IApplicationService {
     // The validator only lets the create form's fields through
     application.set({ ...payload, dateOfBirth });
 
+    if (isResubmission) {
+      application.status = ApplicationStatus.PENDING;
+      application.pendingApprovalRejectionDate = new Date();
+      application.rejectedBy = null;
+      application.rejectionReason = null;
+    }
+
     const saved = await this.applicationRepository.save(application);
     await this.removeReplacedFiles(replacedFiles);
+    if (isResubmission) await this.sendAwaitingApprovalEmail(saved);
     return saved;
   }
 
@@ -220,6 +236,16 @@ export class ApplicationService implements IApplicationService {
       return { alreadyVerified: true, transaction: verification.transaction };
     }
 
+    await this.completeOnlinePayment(verification);
+
+    return {
+      alreadyVerified: false,
+      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
+    };
+  }
+
+  // Shared by the checkout redirect and the Flutterwave webhook, whichever confirms the payment first
+  public async completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void> {
     const application = await runInTransaction(async (session) => {
       await this.paymentService.markTransactionSuccessful(verification, session);
 
@@ -239,11 +265,6 @@ export class ApplicationService implements IApplicationService {
       String(application._id),
       issuingLga(application)
     );
-
-    return {
-      alreadyVerified: false,
-      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
-    };
   }
 
   public async getUserApplications(user: IUser): Promise<IApplication[]> {
@@ -293,6 +314,10 @@ export class ApplicationService implements IApplicationService {
     rejectionReason: string | undefined,
     context: IAuditContext
   ): Promise<ApplicationReviewResult> {
+    const reason = rejectionReason?.trim();
+    if (!approve && !reason) throw new BadRequestError("rejectionReason is required when rejecting an application");
+
+    if (!mongoose.isValidObjectId(applicationId)) throw new BadRequestError("Invalid application id");
     const application = await this.applicationRepository.findById(applicationId);
     if (!application) throw new NotFoundError("application not found");
 
@@ -351,18 +376,17 @@ export class ApplicationService implements IApplicationService {
       return { approved: true, certificateHash, application };
     }
 
-    if (!rejectionReason) throw new BadRequestError("rejection reason is required");
-
     application.status = ApplicationStatus.REJECTED;
     application.pendingApprovalRejectionDate = new Date();
     application.rejectedBy = admin._id as any;
+    application.rejectionReason = reason;
     await this.applicationRepository.save(application);
 
     this.mailService.sendApplicationRejectedEmail(
       user.email,
       applicantName,
       String(application._id),
-      rejectionReason,
+      reason as string,
       issuingLga(application)
     );
 
@@ -371,7 +395,7 @@ export class ApplicationService implements IApplicationService {
         admin: admin._id as any,
         action: AuditAction.APPLICATION_REJECTED,
         target: { type: AuditTargetType.APPLICATION, id: application._id },
-        details: { rejectionReason, applicantName },
+        details: { rejectionReason: reason, applicantName },
       },
       context
     );
@@ -518,13 +542,18 @@ export class ApplicationService implements IApplicationService {
     );
   }
 
-  private async findUnpaidApplication(user: IUser, applicationId: string): Promise<IApplication> {
+  private async findOwnApplication(user: IUser, applicationId: string): Promise<IApplication> {
     if (!mongoose.isValidObjectId(applicationId)) throw new BadRequestError("Invalid application id");
 
     const application = await this.applicationRepository.findById(applicationId);
     if (!application || application.user.toString() !== String(user._id)) {
       throw new NotFoundError("application not found");
     }
+    return application;
+  }
+
+  private async findUnpaidApplication(user: IUser, applicationId: string): Promise<IApplication> {
+    const application = await this.findOwnApplication(user, applicationId);
     if (application.status !== ApplicationStatus.PENDING_PAYMENT) {
       throw new BadRequestError("application has already been paid for");
     }

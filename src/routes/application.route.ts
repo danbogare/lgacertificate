@@ -38,7 +38,7 @@ export class ApplicationRouter {
     this.router.get("/", requireUser, asyncHandler(this.applicationController.getUserApplications));
     this.router.get("/:id", requireUser, asyncHandler(this.applicationController.getUserApplication));
 
-    // Editable only while the application is still pending_payment
+    // Editable until approved; editing a rejected application resubmits it for review
     this.router.patch(
       "/:id",
       requireUser,

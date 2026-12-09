@@ -6,9 +6,12 @@ import { ICertificateRepository } from "../repositories/certificate.repository";
 import { IApplicationService } from "./application.service";
 import { ICertificateService } from "./certificate.service";
 import { IPartnerPaymentService } from "./partner-payment.service";
+import { IPaymentService } from "./payment.service";
+import { BadRequestError } from "../errors/error";
 
 export interface IWebhookService {
   processPartnerEvent(payload: any): Promise<void>;
+  processFlutterwaveEvent(payload: any): Promise<void>;
 }
 
 export class WebhookService implements IWebhookService {
@@ -18,8 +21,51 @@ export class WebhookService implements IWebhookService {
     private readonly certificateRepository: ICertificateRepository,
     private readonly applicationService: IApplicationService,
     private readonly certificateService: ICertificateService,
-    private readonly partnerPaymentService: IPartnerPaymentService
+    private readonly partnerPaymentService: IPartnerPaymentService,
+    private readonly paymentService: IPaymentService
   ) {}
+
+  // Settles online payments for applicants who closed the tab before Flutterwave redirected them back.
+  // Whatever the body says, the charge is confirmed with Flutterwave's verify API before anything is paid.
+  public async processFlutterwaveEvent(payload: any): Promise<void> {
+    if (payload?.event !== "charge.completed") {
+      console.log(`Unhandled Flutterwave event: ${payload?.event}`);
+      return;
+    }
+
+    const transactionRef = payload.data?.tx_ref;
+    const transactionId = Number(payload.data?.id);
+    if (!transactionRef || !Number.isInteger(transactionId)) {
+      console.error("Flutterwave charge.completed event is missing tx_ref or id");
+      return;
+    }
+
+    let verification;
+    try {
+      verification = await this.paymentService.verifyFlutterwaveWebhook(String(transactionRef), transactionId);
+    } catch (error) {
+      // Failed, pending or mismatched charges are already recorded; a retry wouldn't change the outcome.
+      // Provider errors still throw so Flutterwave retries later.
+      if (error instanceof BadRequestError) {
+        console.warn(`Flutterwave charge ${transactionId} (${transactionRef}) not settled: ${error.message}`);
+        return;
+      }
+      throw error;
+    }
+
+    if (!verification) {
+      console.error(`No transaction matches Flutterwave reference ${transactionRef}`);
+      return;
+    }
+    // The checkout redirect got there first
+    if (verification.alreadyVerified) return;
+
+    if (verification.transaction.transactionType === TransactionType.APPLICATION) {
+      await this.applicationService.completeOnlinePayment(verification);
+    } else {
+      await this.certificateService.completeOnlinePayment(verification);
+    }
+  }
 
   // A transfer is matched to its transaction by the dynamic account number (stored as paymentRef) and account name.
   public async processPartnerEvent(payload: any): Promise<void> {

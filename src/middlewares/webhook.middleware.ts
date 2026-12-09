@@ -5,12 +5,14 @@ import { errorResponse } from "../utils/response";
 export interface IWebhookMiddleware {
   verifyPartnerSignature: (req: Request, res: Response, next: NextFunction) => void;
   allowPartnerIps: (req: Request, res: Response, next: NextFunction) => void;
+  verifyFlutterwaveHash: (req: Request, res: Response, next: NextFunction) => void;
 }
 
 export class WebhookMiddleware implements IWebhookMiddleware {
   constructor(
     private readonly partnerSecret: string,
-    private readonly partnerIps: string[] = []
+    private readonly partnerIps: string[] = [],
+    private readonly flutterwaveHash: string = ""
   ) {}
 
   // Only the partner's known outbound IPs may deliver notifications. An empty list allows any source,
@@ -48,6 +50,18 @@ export class WebhookMiddleware implements IWebhookMiddleware {
     const expectedSignature = crypto.createHmac("sha256", this.partnerSecret).update(req.rawBody).digest("hex");
 
     if (!this.timingSafeCompare(signature, expectedSignature)) {
+      errorResponse(res, 401, "Invalid webhook signature");
+      return;
+    }
+
+    next();
+  };
+
+  // Flutterwave sends the secret hash set on its dashboard back in the verif-hash header
+  public verifyFlutterwaveHash = (req: Request, res: Response, next: NextFunction): void => {
+    const hash = req.headers["verif-hash"];
+
+    if (!this.flutterwaveHash || typeof hash !== "string" || !this.timingSafeCompare(hash, this.flutterwaveHash)) {
       errorResponse(res, 401, "Invalid webhook signature");
       return;
     }

@@ -8,7 +8,7 @@ import { ICertificateRepository } from "../repositories/certificate.repository";
 import { ICounterRepository } from "../repositories/counter.repository";
 import { IApplicationRepository } from "../repositories/application.repository";
 import { IUserRepository } from "../repositories/user.repository";
-import { IPaymentService } from "./payment.service";
+import { ConfirmedFlutterwavePayment, IPaymentService } from "./payment.service";
 import { ICryptoService } from "./crypto.service";
 import { IMailService } from "./mail.service";
 import { IAuditService } from "./audit.service";
@@ -45,6 +45,7 @@ export interface ICertificateService {
     email: string
   ): Promise<{ certificateId: unknown; paymentData: unknown }>;
   verifyVerificationPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
+  completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void>;
   confirmVerificationCode(code: string): Promise<{ ref: string; certificate: ICertificate }>;
   getUserCertificates(user: IUser): Promise<unknown[]>;
   getCertificateByApplicationId(user: IUser, id: string): Promise<unknown>;
@@ -163,6 +164,16 @@ export class CertificateService implements ICertificateService {
       return { alreadyVerified: true, transaction: verification.transaction };
     }
 
+    await this.completeOnlinePayment(verification);
+
+    return {
+      alreadyVerified: false,
+      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
+    };
+  }
+
+  // Shared by the checkout redirect and the Flutterwave webhook, whichever confirms the payment first
+  public async completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void> {
     const certificate = await runInTransaction(async (session) => {
       await this.paymentService.markTransactionSuccessful(verification, session);
 
@@ -185,11 +196,6 @@ export class CertificateService implements ICertificateService {
       certificate.verificationCode as string,
       application ? issuingLga(application) : undefined
     );
-
-    return {
-      alreadyVerified: false,
-      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
-    };
   }
 
   // Codes look like OG/OWL/CO/000000001-AB12CD3, so split on the last hyphen

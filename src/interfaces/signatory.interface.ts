@@ -1,7 +1,7 @@
 export interface ISignatoryPayload {
   lga: string;
-  chairmanName: string;
-  secretaryName: string;
+  chairmanName?: string;
+  secretaryName?: string;
 }
 
 export interface ISignatureUploads {

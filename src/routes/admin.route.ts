@@ -6,7 +6,13 @@ import { IAuthMiddleware } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validation.middleware";
 import { asyncHandler } from "../middlewares/async-handler.middleware";
 import { loginSchema, resetPasswordSchema } from "../validators/auth.validator";
-import { changePasswordSchema, createAdminSchema, rejectionReasonSchema } from "../validators/admin.validator";
+import {
+  changePasswordSchema,
+  createAdminSchema,
+  firstLoginPasswordSchema,
+  rejectionReasonSchema,
+  updateAdminSchema,
+} from "../validators/admin.validator";
 import { emailSchema, resendOtpSchema } from "../validators/common.validator";
 import { createAuthRateLimiter } from "../middlewares/rate-limit.middleware";
 
@@ -34,7 +40,23 @@ export class AdminRouter {
     // Super admin onboards officials
     this.router.post("/signup", requireAdmin, validate(createAdminSchema), asyncHandler(this.adminController.signup));
 
+    this.router.get("/admins", requireAdmin, asyncHandler(this.adminController.listAdmins));
+    this.router.patch(
+      "/admins/:id",
+      requireAdmin,
+      validate(updateAdminSchema),
+      asyncHandler(this.adminController.updateAdmin)
+    );
+    this.router.delete("/admins/:id", requireAdmin, asyncHandler(this.adminController.deleteAdmin));
+
     this.router.post("/login", authLimiter, validate(loginSchema), asyncHandler(this.adminController.login));
+    // Login answers 400 PASSWORD_CHANGE_REQUIRED until the emailed password is replaced here
+    this.router.post(
+      "/first-login/change-password",
+      authLimiter,
+      validate(firstLoginPasswordSchema),
+      asyncHandler(this.adminController.changeFirstLoginPassword)
+    );
     this.router.post(
       "/change-password",
       asyncHandler(this.authMiddleware.requireAdminAllowingPasswordChange),

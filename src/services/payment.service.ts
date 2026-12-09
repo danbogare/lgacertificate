@@ -47,6 +47,8 @@ export type FlutterwaveVerification =
   | { alreadyVerified: true; transaction: ITransaction }
   | { alreadyVerified: false; transaction: ITransaction; transactionId: number; providerRef?: string };
 
+export type ConfirmedFlutterwavePayment = Extract<FlutterwaveVerification, { alreadyVerified: false }>;
+
 export interface IPaymentStatus {
   status: TransactionStatus;
   paymentMethod: CheckoutMethod;
@@ -59,10 +61,8 @@ export interface IPaymentService {
   recordTransaction(data: Partial<ITransaction>, session?: ClientSession): Promise<ITransaction>;
   recordPartnerTransaction(data: Partial<IPartnerTransaction>, session?: ClientSession): Promise<IPartnerTransaction>;
   verifyFlutterwavePayment(query: IPaymentRedirectQuery): Promise<FlutterwaveVerification>;
-  markTransactionSuccessful(
-    verification: Extract<FlutterwaveVerification, { alreadyVerified: false }>,
-    session?: ClientSession
-  ): Promise<void>;
+  verifyFlutterwaveWebhook(transactionRef: string, transactionId: number): Promise<FlutterwaveVerification | null>;
+  markTransactionSuccessful(verification: ConfirmedFlutterwavePayment, session?: ClientSession): Promise<void>;
   getPaymentStatus(payerId: string, sourceId: string, source?: string): Promise<IPaymentStatus>;
 }
 
@@ -148,38 +148,68 @@ export class PaymentService implements IPaymentService {
     const transaction = await this.transactionRepository.findByRef(transactionRef);
     if (!transaction) throw new BadRequestError("wrong transaction reference");
 
+    // Checked first so a replayed "failed" redirect can't undo a payment the webhook already confirmed
+    if (transaction.status === TransactionStatus.SUCCESSFUL) {
+      return { alreadyVerified: true, transaction };
+    }
+
     if (status === "failed") {
       transaction.status = TransactionStatus.FAILED;
       await this.transactionRepository.save(transaction);
       throw new BadRequestError("transaction failed");
     }
 
+    return await this.confirmWithFlutterwave(transaction, Number(transaction_id));
+  }
+
+  // Resolves to null when the reference isn't one of ours, so the webhook can acknowledge and move on
+  public async verifyFlutterwaveWebhook(
+    transactionRef: string,
+    transactionId: number
+  ): Promise<FlutterwaveVerification | null> {
+    const transaction = await this.transactionRepository.findByRef(transactionRef);
+    if (!transaction) return null;
+
     if (transaction.status === TransactionStatus.SUCCESSFUL) {
       return { alreadyVerified: true, transaction };
     }
 
-    const transactionId = Number(transaction_id);
+    return await this.confirmWithFlutterwave(transaction, transactionId);
+  }
+
+  // The redirect query and webhook body only say which charge to look at; Flutterwave's verify API is what
+  // decides. The charge must belong to this transaction and cover its full amount.
+  private async confirmWithFlutterwave(
+    transaction: ITransaction,
+    transactionId: number
+  ): Promise<FlutterwaveVerification> {
+    if (!Number.isInteger(transactionId)) throw new BadRequestError("invalid transaction id");
+
     const response = await this.flutterwaveService.verifyTransaction(transactionId);
     if (response?.status !== "success") throw new PaymentProviderError();
 
-    if (response.data.status === "pending") {
-      transaction.transactionId = transactionId;
+    const charge = response.data;
+    if (charge?.tx_ref !== transaction.transactionRef) throw new BadRequestError("wrong transaction reference");
+
+    transaction.transactionId = transactionId;
+
+    if (charge.status === "pending") {
       await this.transactionRepository.save(transaction);
       throw new BadRequestError("transaction still pending");
     }
 
-    if (response.data.status !== "successful") {
+    const isFullyPaid = charge.currency === "NGN" && Number(charge.amount) >= Number(transaction.amount);
+    if (charge.status !== "successful" || !isFullyPaid) {
       transaction.status = TransactionStatus.FAILED;
-      transaction.transactionId = transactionId;
       await this.transactionRepository.save(transaction);
       throw new BadRequestError("transaction failed");
     }
 
-    return { alreadyVerified: false, transaction, transactionId, providerRef: response.data?.flw_ref };
+    return { alreadyVerified: false, transaction, transactionId, providerRef: charge.flw_ref };
   }
 
   public async markTransactionSuccessful(
-    verification: Extract<FlutterwaveVerification, { alreadyVerified: false }>,
+    verification: ConfirmedFlutterwavePayment,
     session?: ClientSession
   ): Promise<void> {
     const { transaction } = verification;
