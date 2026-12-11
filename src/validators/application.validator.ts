@@ -6,7 +6,7 @@ const plainText = () => Joi.string().trim().custom(rejectSpecialCharacters);
 const address = () => Joi.string().trim().custom(escapeHtml);
 const phoneNumber = () => Joi.string().length(11).pattern(/^\d{10,15}$/);
 
-// State and LGA of origin are fixed by the server, so they are not accepted here. The passport comes as a file.
+// State and LGA of origin are fixed by the server, so they are not accepted here. The passport and community head document come as files.
 export const createApplicationSchema = Joi.object().keys({
   fullNames: plainText().required(),
   placeOfOrigin: plainText().required(),
@@ -22,6 +22,8 @@ export const createApplicationSchema = Joi.object().keys({
   motherMaidenName: plainText().required(),
   purpose: address().required(),
   phone: phoneNumber().required(),
+  communityHeadName: plainText().allow("").optional(),
+  communityHeadContact: phoneNumber().allow("").optional(),
 });
 
 // Same fields as create, but only the ones being changed need to be sent

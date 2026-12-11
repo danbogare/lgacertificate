@@ -26,7 +26,7 @@ export interface IApplicationController {
   downloadApplicationReport: (req: Request, res: Response) => Promise<void>;
 }
 
-const APPLICATION_UPLOAD_FIELDS = ["passport"] as const;
+const APPLICATION_UPLOAD_FIELDS = ["passport", "communityHeadDocument"] as const;
 
 export class ApplicationController implements IApplicationController {
   constructor(private readonly applicationService: IApplicationService) {}

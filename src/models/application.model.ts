@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document, Types } from "mongoose";
+import { StorageResourceType } from "../services/storage.service";
 
 export enum ApplicationStatus {
   APPROVED = 'approved',
@@ -27,6 +28,13 @@ export interface IApplication extends Document {
   phone: string;
   passport: string;
   passportPublicId?: string;
+  // Optional letter or attestation from the applicant's community head
+  communityHeadName?: string | null;
+  communityHeadContact?: string | null;
+  communityHeadDocument?: string | null;
+  communityHeadDocumentPublicId?: string | null;
+  // PDFs are stored as raw files, so deleting one needs to know which kind it was
+  communityHeadDocumentResourceType?: StorageResourceType | null;
   stateOfOrigin: string;
   // Fixed by the server; used for the certificate number, LGA logo and signatories
   lga: string;
@@ -62,6 +70,11 @@ const applicationSchema = new Schema<IApplication>(
     phone: { type: String },
     passport: { type: String, required: true },
     passportPublicId: { type: String, required: true },
+    communityHeadName: { type: String, default: null },
+    communityHeadContact: { type: String, default: null },
+    communityHeadDocument: { type: String, default: null },
+    communityHeadDocumentPublicId: { type: String, default: null },
+    communityHeadDocumentResourceType: { type: String, enum: ["image", "raw"], default: null },
     lga: { type: String, required: true },
     stateOfOrigin: { type: String, required: true },
     status: { type: String, enum: Object.values(ApplicationStatus), required: true },

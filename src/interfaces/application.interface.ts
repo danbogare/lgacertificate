@@ -13,10 +13,13 @@ export interface ICreateApplicationPayload {
   motherMaidenName: string;
   purpose: string;
   phone: string;
+  communityHeadName?: string;
+  communityHeadContact?: string;
 }
 
 export interface IApplicationUploads {
   passport?: Express.Multer.File;
+  communityHeadDocument?: Express.Multer.File;
 }
 
 export interface IApplicationFilters {

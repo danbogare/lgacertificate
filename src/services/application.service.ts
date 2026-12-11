@@ -93,6 +93,7 @@ export interface IApplicationService {
 }
 
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg"];
+const DOCUMENT_MIME_TYPES = [...IMAGE_MIME_TYPES, "application/pdf"];
 
 interface IValidatedApplication {
   passportFile: Express.Multer.File;
@@ -115,9 +116,13 @@ export class ApplicationService implements IApplicationService {
   public async createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads) {
     const validated = await this.validateNewApplication(payload, uploads);
     const passport = await this.storageService.upload(validated.passportFile.buffer, "applications", "image");
+    const communityHeadDocument = uploads.communityHeadDocument
+      ? await this.uploadCommunityHeadDocument(uploads.communityHeadDocument)
+      : null;
 
     return await this.applicationRepository.create({
       ...this.buildApplication(user, payload, validated.dateOfBirth, passport),
+      ...communityHeadDocument,
       pendingPaymentLink: null,
     });
   }
@@ -148,6 +153,17 @@ export class ApplicationService implements IApplicationService {
       }
       application.passport = passport.secureUrl;
       application.passportPublicId = passport.publicId;
+    }
+
+    if (uploads.communityHeadDocument) {
+      const document = await this.uploadCommunityHeadDocument(uploads.communityHeadDocument);
+      if (application.communityHeadDocumentPublicId) {
+        replacedFiles.push({
+          publicId: application.communityHeadDocumentPublicId,
+          resourceType: application.communityHeadDocumentResourceType ?? "image",
+        });
+      }
+      application.set(document);
     }
 
     // The validator only lets the create form's fields through
@@ -557,10 +573,23 @@ export class ApplicationService implements IApplicationService {
     return { passportFile, dateOfBirth };
   }
 
-  private assertUploadTypes({ passport }: IApplicationUploads): void {
+  private assertUploadTypes({ passport, communityHeadDocument }: IApplicationUploads): void {
     if (passport && !IMAGE_MIME_TYPES.includes(passport.mimetype)) {
       throw new BadRequestError("Passport must be a JPG or PNG image");
     }
+    if (communityHeadDocument && !DOCUMENT_MIME_TYPES.includes(communityHeadDocument.mimetype)) {
+      throw new BadRequestError("Community head document must be a JPG, PNG or PDF file");
+    }
+  }
+
+  private async uploadCommunityHeadDocument(file: Express.Multer.File) {
+    const resourceType: StorageResourceType = file.mimetype === "application/pdf" ? "raw" : "image";
+    const uploaded = await this.storageService.upload(file.buffer, "applications", resourceType);
+    return {
+      communityHeadDocument: uploaded.secureUrl,
+      communityHeadDocumentPublicId: uploaded.publicId,
+      communityHeadDocumentResourceType: resourceType,
+    };
   }
 
   private parseDateOfBirth(value: string): Date {
@@ -602,6 +631,8 @@ export class ApplicationService implements IApplicationService {
       motherMaidenName: payload.motherMaidenName,
       purpose: payload.purpose,
       phone: payload.phone,
+      communityHeadName: payload.communityHeadName || null,
+      communityHeadContact: payload.communityHeadContact || null,
       lga: APPLICATION_LGA,
       stateOfOrigin: HOME_STATE,
       passport: passport.secureUrl,
