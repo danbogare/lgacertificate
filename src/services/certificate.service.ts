@@ -22,7 +22,7 @@ import { runInTransaction } from "../utils/transaction";
 import { splitFullNames } from "../utils/format";
 
 // A second lookup is allowed in case the first response is lost to a network error
-const MAX_VERIFICATION_CODE_USES = 2;
+const MAX_VERIFICATION_CODE_USES = 1;
 
 export interface ICertificateServiceConfig {
   frontendUrl: string;
