@@ -9,7 +9,7 @@ export const LGA_CODES: Record<string, Record<string, string>> = {
     "Egbado North": "YNL", "Egbado South": "YSL", "Ewekoro": "EWL",
     "Ifo": "IFL", "Ijebu East": "IEL", "Ijebu North": "INL",
     "Ijebu North East": "JNE", "Ijebu Ode": "IOL", "Ikenne": "IKL",
-    "Imeko Afon": "IAL", "Ipokia": "IPL", "Obafemi Owode": "OWL",
+    "Imeko Afon": "IAL", "Ipokia": "IPL", "Obafemi-Owode": "OWL",
     "Odeda": "ODL", "Odogbolu": "OGL", "Ogun Waterside": "OWT",
     "Remo North": "RNL", "Shagamu": "SHL",
   },
