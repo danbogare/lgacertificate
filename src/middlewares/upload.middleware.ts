@@ -18,10 +18,7 @@ const upload = multer({
   limits: { fileSize: MAX_UPLOAD_SIZE_MB * 1024 * 1024 },
 });
 
-export const uploadApplicationFiles: RequestHandler = upload.fields([
-  { name: "passport", maxCount: 1 },
-  { name: "docFromCommunityHead", maxCount: 1 },
-]);
+export const uploadApplicationFiles: RequestHandler = upload.fields([{ name: "passport", maxCount: 1 }]);
 
 export const uploadSignatureFiles: RequestHandler = upload.fields([
   { name: "chairmanSignature", maxCount: 1 },

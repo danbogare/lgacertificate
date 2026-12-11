@@ -25,7 +25,7 @@ export class WebhookService implements IWebhookService {
     private readonly paymentService: IPaymentService
   ) {}
 
-  // Settles online payments for applicants who closed the tab before Flutterwave redirected them back.
+  // The only place online payments are settled; Flutterwave's redirect goes straight to the frontend.
   // Whatever the body says, the charge is confirmed with Flutterwave's verify API before anything is paid.
   public async processFlutterwaveEvent(payload: any): Promise<void> {
     if (payload?.event !== "charge.completed") {
@@ -57,7 +57,7 @@ export class WebhookService implements IWebhookService {
       console.error(`No transaction matches Flutterwave reference ${transactionRef}`);
       return;
     }
-    // The checkout redirect got there first
+    // Flutterwave delivered the same event more than once
     if (verification.alreadyVerified) return;
 
     if (verification.transaction.transactionType === TransactionType.APPLICATION) {

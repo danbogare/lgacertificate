@@ -54,8 +54,5 @@ export class ApplicationRouter {
       validate(applicationPaymentSchema),
       asyncHandler(this.applicationController.payForApplication)
     );
-
-    // Flutterwave redirect target, so no auth
-    this.router.get("/payment/verify", asyncHandler(this.applicationController.verifyPayment));
   }
 }

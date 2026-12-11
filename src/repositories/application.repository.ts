@@ -13,13 +13,12 @@ export interface IApplicationQueryOptions {
 export interface IApplicationRepository {
   findById(id: unknown): Promise<IApplication | null>;
   findByIdWithReviewers(id: string, reviewerFields: string, populateUser?: boolean): Promise<IApplication | null>;
-  findAwaitingReviewByNin(nin: string): Promise<IApplication | null>;
   findByUser(userId: unknown, reviewerFields: string): Promise<IApplication[]>;
   countByUserAndStatus(userId: unknown, status: ApplicationStatus): Promise<number>;
   find(filter: FilterQuery<IApplication>, options?: IApplicationQueryOptions): Promise<IApplication[]>;
   count(filter: FilterQuery<IApplication>): Promise<number>;
   findIds(filter: FilterQuery<IApplication>): Promise<Types.ObjectId[]>;
-  getSummary(match: FilterQuery<IApplication>): Promise<IApplicationSummary>;
+  getSummary(): Promise<IApplicationSummary>;
   create(data: Partial<IApplication>, session?: ClientSession): Promise<IApplication>;
   save(application: IApplication, session?: ClientSession): Promise<IApplication>;
 }
@@ -47,10 +46,6 @@ export class ApplicationRepository implements IApplicationRepository {
     ]);
     if (populateUser) query.populate("user", "firstName lastName email");
     return await query.exec();
-  }
-
-  public async findAwaitingReviewByNin(nin: string): Promise<IApplication | null> {
-    return await this.applicationModel.findOne({ nin, status: ApplicationStatus.PENDING }).exec();
   }
 
   public async findByUser(userId: unknown, reviewerFields: string): Promise<IApplication[]> {
@@ -91,7 +86,7 @@ export class ApplicationRepository implements IApplicationRepository {
   }
 
   // Overall totals plus the totals for applications reviewed today
-  public async getSummary(match: FilterQuery<IApplication>): Promise<IApplicationSummary> {
+  public async getSummary(): Promise<IApplicationSummary> {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
@@ -99,7 +94,6 @@ export class ApplicationRepository implements IApplicationRepository {
     endOfToday.setHours(23, 59, 59, 999);
 
     const pipeline: PipelineStage[] = [
-      { $match: match },
       {
         $facet: {
           stats: [
@@ -125,7 +119,6 @@ export class ApplicationRepository implements IApplicationRepository {
           today: [
             {
               $match: {
-                ...(match.lga && { lga: match.lga }),
                 pendingApprovalRejectionDate: { $gte: startOfToday, $lte: endOfToday },
               },
             },

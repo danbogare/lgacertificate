@@ -171,7 +171,7 @@ class App {
       cryptoService,
       mailService,
       auditService,
-      { apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
+      { frontendUrl: env.frontendUrl }
     );
     const applicationService = new ApplicationService(
       applicationRepository,
@@ -181,7 +181,7 @@ class App {
       storageService,
       mailService,
       auditService,
-      { apiUrl: env.apiUrl, frontendUrl: env.frontendUrl }
+      { frontendUrl: env.frontendUrl }
     );
     const signatoryService = new SignatoryService(signatoryRepository, storageService, auditService);
     const lgaLogoService = new LgaLogoService(lgaLogoRepository, storageService, auditService);

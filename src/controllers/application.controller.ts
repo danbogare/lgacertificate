@@ -4,7 +4,7 @@ import { ApplicationStatus } from "../models/application.model";
 import { IUser } from "../models/user.model";
 import { IAdmin } from "../models/admin.model";
 import { IApplicationListQuery } from "../interfaces/application.interface";
-import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod } from "../interfaces/payment.interface";
 import { pickUploadedFiles } from "../middlewares/upload.middleware";
 import { BadRequestError } from "../errors/error";
 import { successResponse } from "../utils/response";
@@ -14,7 +14,6 @@ export interface IApplicationController {
   createApplication: (req: Request, res: Response) => Promise<void>;
   updateApplication: (req: Request, res: Response) => Promise<void>;
   payForApplication: (req: Request, res: Response) => Promise<void>;
-  verifyPayment: (req: Request, res: Response) => Promise<void>;
   getUserApplications: (req: Request, res: Response) => Promise<void>;
   getUserApplication: (req: Request, res: Response) => Promise<void>;
   getApplicationForAdmin: (req: Request, res: Response) => Promise<void>;
@@ -27,7 +26,7 @@ export interface IApplicationController {
   downloadApplicationReport: (req: Request, res: Response) => Promise<void>;
 }
 
-const APPLICATION_UPLOAD_FIELDS = ["passport", "docFromCommunityHead"] as const;
+const APPLICATION_UPLOAD_FIELDS = ["passport"] as const;
 
 export class ApplicationController implements IApplicationController {
   constructor(private readonly applicationService: IApplicationService) {}
@@ -69,18 +68,6 @@ export class ApplicationController implements IApplicationController {
         ? "redirect to payment link"
         : "Dynamic partner account created successfully.";
     successResponse(res, message, result);
-  };
-
-  // Flutterwave redirects the applicant here after checkout
-  public verifyPayment = async (req: Request, res: Response): Promise<void> => {
-    const result = await this.applicationService.verifyPayment(req.query as IPaymentRedirectQuery);
-
-    if (result.alreadyVerified) {
-      successResponse(res, "transaction successful", { transaction: result.transaction });
-      return;
-    }
-
-    res.redirect(result.redirectUrl);
   };
 
   public getUserApplications = async (req: Request, res: Response): Promise<void> => {
@@ -156,12 +143,8 @@ export class ApplicationController implements IApplicationController {
     successResponse(res, "application rejected successfully", { application: result.application });
   };
 
-  public getApplicationSummary = async (req: Request, res: Response): Promise<void> => {
-    const summary = await this.applicationService.getApplicationSummary(
-      req.admin as IAdmin,
-      req.query.lga as string | undefined,
-      req.query.state as string | undefined
-    );
+  public getApplicationSummary = async (_req: Request, res: Response): Promise<void> => {
+    const summary = await this.applicationService.getApplicationSummary();
 
     successResponse(res, "summary retrieved successfully", { summary });
   };
@@ -182,11 +165,11 @@ export class ApplicationController implements IApplicationController {
   };
 
   public downloadApplicationReport = async (req: Request, res: Response): Promise<void> => {
-    const { status, startDate, endDate, email, lga, state } = req.body;
+    const { status, startDate, endDate, email } = req.body;
 
     await this.applicationService.sendApplicationReport(
       req.admin as IAdmin,
-      { status, startDate, endDate, email, lga, state },
+      { status, startDate, endDate, email },
       getAuditContext(req)
     );
 

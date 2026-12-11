@@ -27,17 +27,6 @@ export interface IPartnerDynamicAccountPayload {
   amount: string;
 }
 
-// Query string Flutterwave appends to the redirect URL
-export interface IPaymentRedirectQuery {
-  tx_ref?: string;
-  status?: string;
-  transaction_id?: string;
-}
-
-export type PaymentVerificationResult =
-  | { alreadyVerified: true; transaction: unknown }
-  | { alreadyVerified: false; redirectUrl: string };
-
 // How the applicant chooses to pay: ONLINE goes through Flutterwave checkout, TRANSFER through a partner account
 export enum CheckoutMethod {
   ONLINE = "ONLINE",

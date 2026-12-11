@@ -1,30 +1,28 @@
 export interface ICreateApplicationPayload {
   fullNames: string;
-  fatherNames?: string;
-  motherNames?: string;
-  nativeTown?: string;
-  nativePoliticalWard?: string;
-  nativePollingUnit: string;
-  village?: string;
-  communityHead?: string;
-  communityHeadContact?: string;
-  currentAddress: string;
-  nin?: string;
+  placeOfOrigin: string;
+  homeAddress: string;
+  residentialAddress?: string;
   dateOfBirth: string;
+  placeOfBirth: string;
+  fatherName: string;
+  fatherHomeAddress: string;
+  fatherPhone: string;
+  motherName: string;
+  motherHomeAddress?: string;
+  motherMaidenName: string;
+  purpose: string;
+  phone: string;
 }
 
 export interface IApplicationUploads {
   passport?: Express.Multer.File;
-  docFromCommunityHead?: Express.Multer.File;
 }
 
 export interface IApplicationFilters {
   status?: string;
   startDate?: string;
   endDate?: string;
-  // Only the super admin can pick an LGA; state defaults to Ogun
-  lga?: string;
-  state?: string;
 }
 
 export interface IApplicationListQuery extends IApplicationFilters {

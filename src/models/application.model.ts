@@ -9,25 +9,27 @@ export enum ApplicationStatus {
 
 export interface IApplication extends Document {
   fullNames: string;
+  placeOfOrigin: string;
+  // Home address within the local government
+  homeAddress: string;
+  // Only given when it differs from the home address
+  residentialAddress?: string | null;
   dateOfBirth: Date;
-  nin?: string;
-  fatherNames?: string | null;
-  motherNames?: string | null;
-  nativeTown?: string | null;
-  nativePollingUnit?: string | null;
-  nativePoliticalWard?: string | null;
-  village?: string | null;
-  communityHead?: string | null;
-  communityHeadContact?: string | null;
+  placeOfBirth: string;
+  fatherName: string;
+  fatherHomeAddress: string;
+  fatherPhone: string;
+  motherName: string;
+  // Only given when it differs from the father's home address
+  motherHomeAddress?: string | null;
+  motherMaidenName: string;
+  purpose: string;
+  phone: string;
   passport: string;
   passportPublicId?: string;
-  docFromCommunityHead?: string | null;
-  docFromCommunityHeadPublicId?: string | null;
-  currentAddress: string;
   stateOfOrigin: string;
+  // Fixed by the server; used for the certificate number, LGA logo and signatories
   lga: string;
-  isResidentOfOgun?: boolean | null;
-  lgaOfResident?: string | null;
   status: ApplicationStatus;
   pendingPaymentLink?: string | null;
   pendingApprovalRejectionDate?: Date | null
@@ -43,25 +45,25 @@ export interface IApplication extends Document {
 const applicationSchema = new Schema<IApplication>(
   {
     fullNames: { type: String, required: true },
+    // Required by the request validator; left optional here so applications saved before these fields
+    // existed can still be paid for and reviewed
+    placeOfOrigin: { type: String },
+    homeAddress: { type: String },
+    residentialAddress: { type: String, default: null },
     dateOfBirth: { type: Date, required: true },
-    nin: { type: String },
-    fatherNames: { type: String },
-    motherNames: { type: String },
-    nativeTown: { type: String },
-    nativePollingUnit: { type: String },
-    nativePoliticalWard: { type: String },
-    village: { type: String },
-    communityHead: { type: String },
-    communityHeadContact: { type: String },
+    placeOfBirth: { type: String },
+    fatherName: { type: String },
+    fatherHomeAddress: { type: String },
+    fatherPhone: { type: String },
+    motherName: { type: String },
+    motherHomeAddress: { type: String, default: null },
+    motherMaidenName: { type: String },
+    purpose: { type: String },
+    phone: { type: String },
     passport: { type: String, required: true },
     passportPublicId: { type: String, required: true },
-    docFromCommunityHead: { type: String },
-    docFromCommunityHeadPublicId: { type: String },
-    currentAddress: { type: String, required: true },
     lga: { type: String, required: true },
     stateOfOrigin: { type: String, required: true },
-    isResidentOfOgun: { type: Boolean },
-    lgaOfResident: { type: String },
     status: { type: String, enum: Object.values(ApplicationStatus), required: true },
     pendingPaymentLink: { type: String },
     pendingApprovalRejectionDate: { type: Date, default: null },
@@ -82,9 +84,8 @@ const applicationSchema = new Schema<IApplication>(
   },
   { timestamps: true }
 );
-// Admin list: status + LGA (each $or branch needs its own index)
-applicationSchema.index({ status: 1, lga: 1 });
-applicationSchema.index({ status: 1, lgaOfResident: 1 });
+// Admin lists by status, newest first
+applicationSchema.index({ status: 1, createdAt: -1 });
 
 // Applicant's own applications
 applicationSchema.index({ user: 1, createdAt: -1 });

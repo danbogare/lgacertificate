@@ -4,7 +4,7 @@ import { IApplication } from "../models/application.model";
 
 // Internal application fields that applicants and officials should not see
 const APPLICATION_PUBLIC_FIELDS =
-  "-pendingPaymentLink -passportPublicId -docFromCommunityHeadPublicId -pendingApprovalRejectionDate";
+  "-pendingPaymentLink -passportPublicId -pendingApprovalRejectionDate";
 
 // The application with the official who approved it, plus the official who revoked the certificate
 const withReviewers = (reviewerFields: string) => [

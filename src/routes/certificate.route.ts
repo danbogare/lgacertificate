@@ -32,8 +32,7 @@ export class CertificateRouter {
       asyncHandler(this.certificateController.requestVerificationCode)
     );
 
-    // Public: payment redirect and third-party verification
-    this.router.get("/certificate/payment/verify", asyncHandler(this.certificateController.verifyVerificationPayment));
+    // Public: third-party verification
     this.router.get("/certificate/verify", asyncHandler(this.certificateController.confirmVerificationCode));
     this.router.get("/certificate/verify-hash/:hash", asyncHandler(this.certificateController.verifyCertificateHash));
 

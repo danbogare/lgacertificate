@@ -2,7 +2,7 @@ import mongoose, { ClientSession } from "mongoose";
 import { IApplication, ApplicationStatus } from "../models/application.model";
 import { ICertificate } from "../models/certificate.model";
 import { IUser } from "../models/user.model";
-import { AdminRole, IAdmin } from "../models/admin.model";
+import { IAdmin } from "../models/admin.model";
 import { TransactionType } from "../models/transaction.model";
 import { ICertificateRepository } from "../repositories/certificate.repository";
 import { ICounterRepository } from "../repositories/counter.repository";
@@ -14,10 +14,10 @@ import { IMailService } from "./mail.service";
 import { IAuditService } from "./audit.service";
 import { IAuditContext } from "../interfaces/audit.interface";
 import { AuditAction, AuditTargetType } from "../models/auditLog.model";
-import { CheckoutMethod, IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
+import { CheckoutMethod } from "../interfaces/payment.interface";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
 import { getLgaCode, getStateCode } from "../utils/lga-codes";
-import { isIssuingOfficial, issuingLga, isSuperAdmin, officialLgaFilter, reviewerFieldsFor } from "../utils/admin-scope";
+import { issuingLga, reviewerFieldsFor } from "../utils/admin-scope";
 import { runInTransaction } from "../utils/transaction";
 import { splitFullNames } from "../utils/format";
 
@@ -25,7 +25,6 @@ import { splitFullNames } from "../utils/format";
 const MAX_VERIFICATION_CODE_USES = 2;
 
 export interface ICertificateServiceConfig {
-  apiUrl: string;
   frontendUrl: string;
 }
 
@@ -51,7 +50,6 @@ export interface ICertificateService {
     email: string,
     paymentMethod: CheckoutMethod
   ): Promise<VerificationCheckoutResult>;
-  verifyVerificationPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
   completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void>;
   confirmVerificationCode(code: string): Promise<{ ref: string; certificate: ICertificate }>;
   getUserCertificates(user: IUser): Promise<unknown[]>;
@@ -109,7 +107,7 @@ export class CertificateService implements ICertificateService {
     if (paymentMethod === CheckoutMethod.ONLINE) {
       const { transactionRef, amount, paymentLink } = await this.paymentService.startFlutterwaveCheckout({
         item: TransactionType.CERTIFICATE,
-        redirectUrl: `${this.config.apiUrl}/api/v1/certificate/payment/verify`,
+        redirectUrl: `${this.config.frontendUrl}/successful`,
         title: "LGA Certificate Verification Payment",
         customer: { email: user.email, name: `${user.firstName} ${user.lastName}`, phone: user.phone },
       });
@@ -168,21 +166,7 @@ export class CertificateService implements ICertificateService {
     return { paymentMethod, amount, certificateId: certificate._id, paymentData };
   }
 
-  public async verifyVerificationPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult> {
-    const verification = await this.paymentService.verifyFlutterwavePayment(query);
-    if (verification.alreadyVerified) {
-      return { alreadyVerified: true, transaction: verification.transaction };
-    }
-
-    await this.completeOnlinePayment(verification);
-
-    return {
-      alreadyVerified: false,
-      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
-    };
-  }
-
-  // Shared by the checkout redirect and the Flutterwave webhook, whichever confirms the payment first
+  // Called by the Flutterwave webhook once the charge is confirmed
   public async completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void> {
     const certificate = await runInTransaction(async (session) => {
       await this.paymentService.markTransactionSuccessful(verification, session);
@@ -281,17 +265,12 @@ export class CertificateService implements ICertificateService {
     revocationReason: string | undefined,
     context: IAuditContext
   ): Promise<void> {
-    if (!admin.lga) throw new ForbiddenError("Official LGA not set");
     if (!mongoose.isValidObjectId(id)) throw new BadRequestError("Invalid certificate id");
 
     const certificate = await this.certificateRepository.findByIdWithApplication(id);
     if (!certificate) throw new NotFoundError("Certificate not found or invalid");
     if (!certificate.application) throw new NotFoundError("Certificate has no associated application");
     if (certificate.isRevoked) throw new ConflictError("Certificate already revoked");
-
-    if (!isIssuingOfficial(admin, certificate.application)) {
-      throw new ForbiddenError("Officials can only revoke certificates relating to their LGA");
-    }
 
     certificate.isRevoked = true;
     certificate.revocationReason = revocationReason;
@@ -312,18 +291,11 @@ export class CertificateService implements ICertificateService {
   }
 
   public async getCertificatesForAdmin(admin: IAdmin): Promise<unknown[]> {
-    let filter: Record<string, unknown> = { status: ApplicationStatus.APPROVED };
-
-    if (!isSuperAdmin(admin)) {
-      if (!admin.lga) throw new ForbiddenError("Official LGA not set");
-      filter = { ...filter, ...officialLgaFilter(admin) };
-    }
-
-    const applicationIds = await this.applicationRepository.findIds(filter);
+    const applicationIds = await this.applicationRepository.findIds({ status: ApplicationStatus.APPROVED });
     return await this.certificateRepository.findByApplications(applicationIds, reviewerFieldsFor(admin));
   }
 
-  // Owners, the super admin and officials of the issuing LGA can view a certificate
+  // Owners and any admin can view a certificate
   public async getCertificateById(id: string, viewer: ICertificateViewer): Promise<unknown> {
     const viewerAccount = viewer.admin ?? viewer.user;
     if (!viewerAccount) throw new UnauthorizedError();
@@ -333,17 +305,8 @@ export class CertificateService implements ICertificateService {
     const certificate = await this.certificateRepository.findByIdForView(id, reviewerFieldsFor(viewer.admin));
     if (!certificate) throw new NotFoundError("Certificate not found");
 
-    const application = certificate.application as IApplication | null;
     const isOwner = certificate.user.toString() === String(viewerAccount._id);
-    const isSuper = !!viewer.admin && isSuperAdmin(viewer.admin);
-    const isLgaAdmin =
-      !!viewer.admin &&
-      viewer.admin.role === AdminRole.ADMIN &&
-      !!viewer.admin.lga &&
-      !!application &&
-      isIssuingOfficial(viewer.admin, application);
-
-    if (!isOwner && !isSuper && !isLgaAdmin) throw new ForbiddenError();
+    if (!viewer.admin && !isOwner) throw new ForbiddenError();
 
     return certificate;
   }

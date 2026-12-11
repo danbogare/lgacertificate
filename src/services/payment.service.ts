@@ -11,13 +11,14 @@ import { IPartnerTransactionRepository } from "../repositories/partnerTransactio
 import { IFlutterwaveService } from "./flutterwave.service";
 import { IPartnerPaymentService } from "./partner-payment.service";
 import { ICryptoService } from "./crypto.service";
-import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod } from "../interfaces/payment.interface";
 import { BadRequestError, NotFoundError, PaymentProviderError } from "../errors/error";
 import { IPaymentSettingsService } from "./payment-settings.service";
 
 export interface IFlutterwaveCheckout {
   // What is being paid for; its price comes from the payment settings
   item: TransactionType;
+  // Frontend page Flutterwave sends the payer back to; the webhook is what confirms the payment
   redirectUrl: string;
   title: string;
   customer: { email: string; name: string; phone: string };
@@ -60,7 +61,6 @@ export interface IPaymentService {
   startPartnerCheckout(payer: IPartnerPayer, item: TransactionType): Promise<IPartnerCheckoutResult>;
   recordTransaction(data: Partial<ITransaction>, session?: ClientSession): Promise<ITransaction>;
   recordPartnerTransaction(data: Partial<IPartnerTransaction>, session?: ClientSession): Promise<IPartnerTransaction>;
-  verifyFlutterwavePayment(query: IPaymentRedirectQuery): Promise<FlutterwaveVerification>;
   verifyFlutterwaveWebhook(transactionRef: string, transactionId: number): Promise<FlutterwaveVerification | null>;
   markTransactionSuccessful(verification: ConfirmedFlutterwavePayment, session?: ClientSession): Promise<void>;
   getPaymentStatus(payerId: string, sourceId: string, source?: string): Promise<IPaymentStatus>;
@@ -136,33 +136,9 @@ export class PaymentService implements IPaymentService {
     );
   }
 
-  // Checks a Flutterwave redirect against the provider. Failed and pending payments are
-  // recorded on the transaction and rejected; a successful one is returned for the caller to finalise.
-  public async verifyFlutterwavePayment(query: IPaymentRedirectQuery): Promise<FlutterwaveVerification> {
-    const { tx_ref: transactionRef, status, transaction_id } = query;
-
-    if (!transactionRef || !status || !transaction_id) {
-      throw new BadRequestError("missing required query parameters");
-    }
-
-    const transaction = await this.transactionRepository.findByRef(transactionRef);
-    if (!transaction) throw new BadRequestError("wrong transaction reference");
-
-    // Checked first so a replayed "failed" redirect can't undo a payment the webhook already confirmed
-    if (transaction.status === TransactionStatus.SUCCESSFUL) {
-      return { alreadyVerified: true, transaction };
-    }
-
-    if (status === "failed") {
-      transaction.status = TransactionStatus.FAILED;
-      await this.transactionRepository.save(transaction);
-      throw new BadRequestError("transaction failed");
-    }
-
-    return await this.confirmWithFlutterwave(transaction, Number(transaction_id));
-  }
-
-  // Resolves to null when the reference isn't one of ours, so the webhook can acknowledge and move on
+  // Failed and pending charges are recorded on the transaction and rejected; a successful one is returned
+  // for the caller to finalise. Resolves to null when the reference isn't one of ours, so the webhook can
+  // acknowledge and move on.
   public async verifyFlutterwaveWebhook(
     transactionRef: string,
     transactionId: number
@@ -177,8 +153,7 @@ export class PaymentService implements IPaymentService {
     return await this.confirmWithFlutterwave(transaction, transactionId);
   }
 
-  // The redirect query and webhook body only say which charge to look at; Flutterwave's verify API is what
-  // decides. The charge must belong to this transaction and cover its full amount.
+  // The webhook body only says which charge to look at; Flutterwave's verify API is what decides. The charge must belong to this transaction and cover its full amount.
   private async confirmWithFlutterwave(
     transaction: ITransaction,
     transactionId: number

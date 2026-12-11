@@ -2,13 +2,12 @@ import { Request, Response } from "express";
 import { ICertificateService } from "../services/certificate.service";
 import { IUser } from "../models/user.model";
 import { IAdmin } from "../models/admin.model";
-import { CheckoutMethod, IPaymentRedirectQuery } from "../interfaces/payment.interface";
+import { CheckoutMethod } from "../interfaces/payment.interface";
 import { successResponse } from "../utils/response";
 import { getAuditContext } from "../utils/request";
 
 export interface ICertificateController {
   requestVerificationCode: (req: Request, res: Response) => Promise<void>;
-  verifyVerificationPayment: (req: Request, res: Response) => Promise<void>;
   confirmVerificationCode: (req: Request, res: Response) => Promise<void>;
   verifyCertificateHash: (req: Request, res: Response) => Promise<void>;
   getCertificateByApplicationId: (req: Request, res: Response) => Promise<void>;
@@ -34,18 +33,6 @@ export class CertificateController implements ICertificateController {
         ? "redirect to payment link"
         : "Dynamic partner account created successfully.";
     successResponse(res, message, result);
-  };
-
-  // Flutterwave redirects the payer here after checkout
-  public verifyVerificationPayment = async (req: Request, res: Response): Promise<void> => {
-    const result = await this.certificateService.verifyVerificationPayment(req.query as IPaymentRedirectQuery);
-
-    if (result.alreadyVerified) {
-      successResponse(res, "transaction successful", { transaction: result.transaction });
-      return;
-    }
-
-    res.redirect(result.redirectUrl);
   };
 
   public confirmVerificationCode = async (req: Request, res: Response): Promise<void> => {

@@ -25,23 +25,15 @@ import {
   IApplicationUploads,
   ICreateApplicationPayload,
 } from "../interfaces/application.interface";
-import { CheckoutMethod, IPaymentRedirectQuery, PaymentVerificationResult } from "../interfaces/payment.interface";
-import { BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError } from "../errors/error";
-import { APPLICATION_LGA, HOME_STATE, getLgas, isValidLga } from "../utils/states";
+import { CheckoutMethod } from "../interfaces/payment.interface";
+import { BadRequestError, NotFoundError } from "../errors/error";
+import { APPLICATION_LGA, HOME_STATE } from "../utils/states";
 import { getLgaCode } from "../utils/lga-codes";
-import {
-  issuingLga,
-  isIssuingOfficial,
-  isSuperAdmin,
-  lgaApplicationsFilter,
-  officialLgaFilter,
-  reviewerFieldsFor,
-} from "../utils/admin-scope";
+import { issuingLga, reviewerFieldsFor } from "../utils/admin-scope";
 import { formatDateTimeForFilename, isValidDateFormat, isValidEmail, splitFullNames } from "../utils/format";
 import { runInTransaction } from "../utils/transaction";
 
 export interface IApplicationServiceConfig {
-  apiUrl: string;
   frontendUrl: string;
 }
 
@@ -73,7 +65,6 @@ export interface IApplicationService {
     applicationId: string,
     paymentMethod: CheckoutMethod
   ): Promise<ApplicationCheckoutResult>;
-  verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult>;
   completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void>;
   getUserApplications(user: IUser): Promise<IApplication[]>;
   getUserApplication(user: IUser, applicationId: string): Promise<IApplication>;
@@ -86,7 +77,7 @@ export interface IApplicationService {
     rejectionReason: string | undefined,
     context: IAuditContext
   ): Promise<ApplicationReviewResult>;
-  getApplicationSummary(admin: IAdmin, lga?: string, state?: string): Promise<IApplicationSummary>;
+  getApplicationSummary(): Promise<IApplicationSummary>;
   getFilteredApplications(
     admin: IAdmin,
     query: IApplicationListQuery,
@@ -105,7 +96,6 @@ const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/jpg"];
 
 interface IValidatedApplication {
   passportFile: Express.Multer.File;
-  docFile?: Express.Multer.File;
   dateOfBirth: Date;
 }
 
@@ -124,17 +114,17 @@ export class ApplicationService implements IApplicationService {
   // Saved unpaid first, so the applicant can leave and pay later without filling the form again
   public async createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads) {
     const validated = await this.validateNewApplication(payload, uploads);
-    const files = await this.uploadApplicationFiles(validated);
+    const passport = await this.storageService.upload(validated.passportFile.buffer, "applications", "image");
 
     return await this.applicationRepository.create({
-      ...this.buildApplication(user, payload, validated, files),
+      ...this.buildApplication(user, payload, validated.dateOfBirth, passport),
       pendingPaymentLink: null,
     });
   }
 
   // Anything short of approved can change. A rejected application goes back to the review queue
   // without a new payment, so the applicant can fix what it was rejected for. Fields left out keep
-  // their saved values, and a new upload replaces the old file.
+  // their saved values, and a new passport replaces the old one.
   public async updateApplication(
     user: IUser,
     applicationId: string,
@@ -150,36 +140,14 @@ export class ApplicationService implements IApplicationService {
     this.assertUploadTypes(uploads);
     const dateOfBirth = payload.dateOfBirth ? this.parseDateOfBirth(payload.dateOfBirth) : application.dateOfBirth;
 
-    // Only one application per NIN can await review, and a resubmission rejoins the queue
-    const nin = payload.nin ?? application.nin;
-    if (nin && (isResubmission || nin !== application.nin)) {
-      const awaitingReview = await this.applicationRepository.findAwaitingReviewByNin(nin);
-      if (awaitingReview && String(awaitingReview._id) !== String(application._id)) {
-        throw new BadRequestError("Existing application pending");
-      }
-    }
-
-    const [passport, doc] = await Promise.all([
-      uploads.passport ? this.storageService.upload(uploads.passport.buffer, "applications", "image") : null,
-      uploads.docFromCommunityHead
-        ? this.storageService.upload(uploads.docFromCommunityHead.buffer, "applications", "raw")
-        : null,
-    ]);
     const replacedFiles: { publicId: string; resourceType: StorageResourceType }[] = [];
-
-    if (passport) {
+    if (uploads.passport) {
+      const passport = await this.storageService.upload(uploads.passport.buffer, "applications", "image");
       if (application.passportPublicId) {
         replacedFiles.push({ publicId: application.passportPublicId, resourceType: "image" });
       }
       application.passport = passport.secureUrl;
       application.passportPublicId = passport.publicId;
-    }
-    if (doc) {
-      if (application.docFromCommunityHeadPublicId) {
-        replacedFiles.push({ publicId: application.docFromCommunityHeadPublicId, resourceType: "raw" });
-      }
-      application.docFromCommunityHead = doc.secureUrl;
-      application.docFromCommunityHeadPublicId = doc.publicId;
     }
 
     // The validator only lets the create form's fields through
@@ -235,21 +203,7 @@ export class ApplicationService implements IApplicationService {
     return { paymentMethod, amount: checkout.amount, applicationId: application._id, paymentData: checkout.paymentData };
   }
 
-  public async verifyPayment(query: IPaymentRedirectQuery): Promise<PaymentVerificationResult> {
-    const verification = await this.paymentService.verifyFlutterwavePayment(query);
-    if (verification.alreadyVerified) {
-      return { alreadyVerified: true, transaction: verification.transaction };
-    }
-
-    await this.completeOnlinePayment(verification);
-
-    return {
-      alreadyVerified: false,
-      redirectUrl: `${this.config.frontendUrl}/successful?ref=${verification.transaction.transactionRef}`,
-    };
-  }
-
-  // Shared by the checkout redirect and the Flutterwave webhook, whichever confirms the payment first
+  // Called by the Flutterwave webhook once the charge is confirmed
   public async completeOnlinePayment(verification: ConfirmedFlutterwavePayment): Promise<void> {
     const application = await runInTransaction(async (session) => {
       await this.paymentService.markTransactionSuccessful(verification, session);
@@ -287,7 +241,6 @@ export class ApplicationService implements IApplicationService {
     return application;
   }
 
-  // Officials can only open applications for their own LGA
   public async getApplicationForAdmin(admin: IAdmin, applicationId: string): Promise<IApplication> {
     if (!mongoose.isValidObjectId(applicationId)) throw new BadRequestError("Invalid application id");
 
@@ -297,16 +250,11 @@ export class ApplicationService implements IApplicationService {
       true
     );
     if (!application) throw new NotFoundError("application not found");
-    if (!isSuperAdmin(admin) && !isIssuingOfficial(admin, application)) throw new ForbiddenError();
     return application;
   }
 
   public async getApplicationsByStatus(admin: IAdmin, status: ApplicationStatus): Promise<IApplication[]> {
-    const filter: FilterQuery<IApplication> = isSuperAdmin(admin)
-      ? { status }
-      : { status, ...officialLgaFilter(admin) };
-
-    return await this.applicationRepository.find(filter, {
+    return await this.applicationRepository.find({ status }, {
       populateUser: status === ApplicationStatus.APPROVED,
       reviewerFields: reviewerFieldsFor(admin),
     });
@@ -325,12 +273,6 @@ export class ApplicationService implements IApplicationService {
     if (!mongoose.isValidObjectId(applicationId)) throw new BadRequestError("Invalid application id");
     const application = await this.applicationRepository.findById(applicationId);
     if (!application) throw new NotFoundError("application not found");
-
-    if (!isIssuingOfficial(admin, application)) {
-      throw new BadRequestError(
-        "request revoked: officials can only approve applications relating to their respective LGA"
-      );
-    }
 
     if (application.status === ApplicationStatus.APPROVED) throw new BadRequestError("application already approved");
     if (application.status === ApplicationStatus.REJECTED) throw new BadRequestError("application already rejected");
@@ -408,26 +350,8 @@ export class ApplicationService implements IApplicationService {
     return { approved: false, application };
   }
 
-  // Officials always see their own LGA; the super admin can narrow down to any state/LGA
-  public async getApplicationSummary(admin: IAdmin, lga?: string, state?: string): Promise<IApplicationSummary> {
-    const selectedState = state || admin.stateOfOrigin;
-    const match: FilterQuery<IApplication> = {};
-
-    if (lga) {
-      if (!isSuperAdmin(admin)) throw new UnauthorizedError();
-      if (!getLgas(selectedState)) throw new BadRequestError("Invalid state");
-      if (!isValidLga(selectedState, lga)) throw new BadRequestError(`Invalid LGA for ${selectedState} State`);
-
-      match.stateOfOrigin = selectedState;
-      match.lga = lga;
-    }
-
-    if (!isSuperAdmin(admin)) {
-      match.stateOfOrigin = admin.stateOfOrigin;
-      match.lga = admin.lga;
-    }
-
-    return await this.applicationRepository.getSummary(match);
+  public async getApplicationSummary(): Promise<IApplicationSummary> {
+    return await this.applicationRepository.getSummary();
   }
 
   // A name search returns every match unpaginated; otherwise results are paginated
@@ -441,7 +365,6 @@ export class ApplicationService implements IApplicationService {
 
     if (name) {
       const filter: FilterQuery<IApplication> = {
-        ...this.scopeFilter(admin, query),
         status: { $ne: ApplicationStatus.PENDING_PAYMENT },
         fullNames: { $regex: name, $options: "i" },
       };
@@ -453,7 +376,7 @@ export class ApplicationService implements IApplicationService {
       return applications;
     }
 
-    const filter = this.buildReportFilter(admin, query);
+    const filter = this.buildReportFilter(query);
     const skip = (Number(page) - 1) * Number(limit);
 
     const [applications, total] = await Promise.all([
@@ -487,7 +410,7 @@ export class ApplicationService implements IApplicationService {
     if (!email) throw new BadRequestError("Email is required");
     if (typeof email !== "string" || !isValidEmail(email)) throw new BadRequestError("Invalid email address");
 
-    const filter = this.buildReportFilter(admin, filters);
+    const filter = this.buildReportFilter(filters);
     const applications = await this.applicationRepository.find(filter, {
       populateUser: true,
       reviewerFields: reviewerFieldsFor(admin),
@@ -509,12 +432,12 @@ export class ApplicationService implements IApplicationService {
     applicationCount: number,
     context: IAuditContext
   ): Promise<void> {
-    const { status, startDate, endDate, lga, state } = filters;
+    const { status, startDate, endDate } = filters;
     await this.auditService.record(
       {
         admin: admin._id as any,
         action: AuditAction.REPORT_EXPORTED,
-        details: { recipient, status, startDate, endDate, lga: lga ?? admin.lga, state, applicationCount },
+        details: { recipient, status, startDate, endDate, applicationCount },
       },
       context
     );
@@ -575,7 +498,7 @@ export class ApplicationService implements IApplicationService {
   private async startFlutterwaveCheckout(user: IUser, fullNames: string): Promise<IFlutterwaveCheckoutResult> {
     return await this.paymentService.startFlutterwaveCheckout({
       item: TransactionType.APPLICATION,
-      redirectUrl: `${this.config.apiUrl}/api/v1/application/payment/verify`,
+      redirectUrl: `${this.config.frontendUrl}/successful`,
       title: "LGA Certificate Application Payment",
       customer: { email: user.email, name: fullNames, phone: user.phone },
     });
@@ -623,7 +546,7 @@ export class ApplicationService implements IApplicationService {
     payload: ICreateApplicationPayload,
     uploads: IApplicationUploads
   ): Promise<IValidatedApplication> {
-    const { passport: passportFile, docFromCommunityHead: docFile } = uploads;
+    const { passport: passportFile } = uploads;
 
     if (!passportFile) throw new BadRequestError("Passport is required");
     this.assertUploadTypes(uploads);
@@ -631,20 +554,12 @@ export class ApplicationService implements IApplicationService {
     if (!payload.dateOfBirth) throw new BadRequestError("Date of birth is required");
     const dateOfBirth = this.parseDateOfBirth(payload.dateOfBirth);
 
-    // One paid application per NIN can await review at a time; unpaid ones don't block a retry
-    if (payload.nin && (await this.applicationRepository.findAwaitingReviewByNin(payload.nin))) {
-      throw new BadRequestError("Existing application pending");
-    }
-
-    return { passportFile, docFile, dateOfBirth };
+    return { passportFile, dateOfBirth };
   }
 
-  private assertUploadTypes({ passport, docFromCommunityHead }: IApplicationUploads): void {
+  private assertUploadTypes({ passport }: IApplicationUploads): void {
     if (passport && !IMAGE_MIME_TYPES.includes(passport.mimetype)) {
       throw new BadRequestError("Passport must be a JPG or PNG image");
-    }
-    if (docFromCommunityHead && docFromCommunityHead.mimetype !== "application/pdf") {
-      throw new BadRequestError("Community head document must be a PDF file");
     }
   }
 
@@ -653,14 +568,6 @@ export class ApplicationService implements IApplicationService {
     if (isNaN(dateOfBirth.getTime())) throw new BadRequestError("Invalid date of birth");
     if (dateOfBirth > new Date()) throw new BadRequestError("Date of birth cannot be in the future");
     return dateOfBirth;
-  }
-
-  private async uploadApplicationFiles({ passportFile, docFile }: IValidatedApplication) {
-    const [passport, doc] = await Promise.all([
-      this.storageService.upload(passportFile.buffer, "applications", "image"),
-      docFile ? this.storageService.upload(docFile.buffer, "applications", "raw") : Promise.resolve(null),
-    ]);
-    return { passport, doc };
   }
 
   // The application already points at the new files, so a leftover old file is only logged
@@ -677,56 +584,36 @@ export class ApplicationService implements IApplicationService {
   private buildApplication(
     user: IUser,
     payload: ICreateApplicationPayload,
-    validated: IValidatedApplication,
-    files: Awaited<ReturnType<ApplicationService["uploadApplicationFiles"]>>
+    dateOfBirth: Date,
+    passport: { secureUrl: string; publicId: string }
   ): Partial<IApplication> {
     return {
       fullNames: payload.fullNames,
-      dateOfBirth: validated.dateOfBirth,
-      fatherNames: payload.fatherNames,
-      motherNames: payload.motherNames,
-      nativeTown: payload.nativeTown,
-      nativePollingUnit: payload.nativePollingUnit,
-      nativePoliticalWard: payload.nativePoliticalWard,
-      village: payload.village,
-      communityHead: payload.communityHead,
-      communityHeadContact: payload.communityHeadContact,
-      currentAddress: payload.currentAddress,
+      placeOfOrigin: payload.placeOfOrigin,
+      homeAddress: payload.homeAddress,
+      residentialAddress: payload.residentialAddress || null,
+      dateOfBirth,
+      placeOfBirth: payload.placeOfBirth,
+      fatherName: payload.fatherName,
+      fatherHomeAddress: payload.fatherHomeAddress,
+      fatherPhone: payload.fatherPhone,
+      motherName: payload.motherName,
+      motherHomeAddress: payload.motherHomeAddress || null,
+      motherMaidenName: payload.motherMaidenName,
+      purpose: payload.purpose,
+      phone: payload.phone,
       lga: APPLICATION_LGA,
       stateOfOrigin: HOME_STATE,
-      nin: payload.nin,
-      passport: files.passport.secureUrl,
-      passportPublicId: files.passport.publicId,
-      docFromCommunityHead: files.doc?.secureUrl || null,
-      docFromCommunityHeadPublicId: files.doc?.publicId || null,
+      passport: passport.secureUrl,
+      passportPublicId: passport.publicId,
       status: ApplicationStatus.PENDING_PAYMENT,
       user: user._id as any,
-      isResidentOfOgun: null,
-      lgaOfResident: null,
     };
   }
 
-  // Officials only ever see their own LGA; the super admin sees every LGA or narrows down to one
-  private scopeFilter(admin: IAdmin, { lga, state }: IApplicationFilters): FilterQuery<IApplication> {
-    if (!isSuperAdmin(admin)) {
-      if (lga && lga !== admin.lga) {
-        throw new ForbiddenError("Officials can only view applications relating to their LGA");
-      }
-      return officialLgaFilter(admin);
-    }
-
-    if (!lga) return {};
-
-    const selectedState = state || HOME_STATE;
-    if (!getLgas(selectedState)) throw new BadRequestError("Invalid state");
-    if (!isValidLga(selectedState, lga)) throw new BadRequestError(`Invalid LGA for ${selectedState} State`);
-
-    return lgaApplicationsFilter(selectedState, lga);
-  }
-
-  private buildReportFilter(admin: IAdmin, filters: IApplicationFilters): FilterQuery<IApplication> {
+  private buildReportFilter(filters: IApplicationFilters): FilterQuery<IApplication> {
     const { status, startDate, endDate } = filters;
-    const filter: FilterQuery<IApplication> = this.scopeFilter(admin, filters);
+    const filter: FilterQuery<IApplication> = {};
 
     if (status) {
       if (!Object.values(ApplicationStatus).includes(status as ApplicationStatus)) {
