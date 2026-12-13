@@ -32,8 +32,6 @@ export class WebhookMiddleware implements IWebhookMiddleware {
     const signature = req.headers["x-webhook-signature"] as string | undefined;
     const timestamp = req.headers["x-webhook-timestamp"] as string | undefined;
 
-    console.log(`Partner webhook signature: ${signature}, ReqBody: ${req.rawBody}`);
-
     if (!signature || !timestamp) {
       errorResponse(res, 401, "Missing webhook signature headers");
       return;
@@ -50,7 +48,6 @@ export class WebhookMiddleware implements IWebhookMiddleware {
     }
 
     const expectedSignature = crypto.createHmac("sha256", this.partnerSecret).update(req.rawBody).digest("hex");
-    console.log(`Partner webhook signature: ${signature}, expected: ${expectedSignature}`);
 
     if (!this.timingSafeCompare(signature, expectedSignature)) {
       errorResponse(res, 401, "Invalid webhook signature");
