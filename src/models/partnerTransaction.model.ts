@@ -146,6 +146,12 @@ const partnerTransactionSchema = new Schema<IPartnerTransaction>(
       required: true,
     },
 
+    // Not required: transactions created before this field was added don't have it
+    transactionType: {
+      type: String,
+      enum: Object.values(TransactionType),
+    },
+
     metadata: {
       type: paymentMetadataSchema,
     },

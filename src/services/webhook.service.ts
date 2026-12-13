@@ -142,9 +142,13 @@ export class WebhookService implements IWebhookService {
     transaction.settledAt = new Date();
     await this.partnerTransactionRepository.save(transaction);
 
-    if (transaction.transactionType === TransactionType.APPLICATION) {
+    // Older transactions were saved without transactionType, so the linked id decides
+    if (transaction.applicationId) {
       const application = await this.applicationRepository.findById(transaction.applicationId);
-      if (!application) return;
+      if (!application) {
+        console.error(`Partner payment ${transaction._id} settled but application ${transaction.applicationId} was not found`);
+        return;
+      }
 
       if (this.applicationService.markAsPaid(application)) {
         await this.applicationRepository.save(application);
@@ -154,7 +158,10 @@ export class WebhookService implements IWebhookService {
       }
     } else {
       const certificate = await this.certificateRepository.findById(transaction.certificateId);
-      if (!certificate) return;
+      if (!certificate) {
+        console.error(`Partner payment ${transaction._id} settled but certificate ${transaction.certificateId} was not found`);
+        return;
+      }
       if (certificate.isVerificationCodeGenerated) {
         console.error(`Partner payment ${transaction._id} is for a verification already paid for; refund needed`);
         return;
