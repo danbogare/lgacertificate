@@ -54,7 +54,7 @@ export interface ICertificateService {
   confirmVerificationCode(code: string): Promise<{ ref: string; certificate: ICertificate }>;
   getUserCertificates(user: IUser): Promise<unknown[]>;
   getCertificateByApplicationId(user: IUser, id: string): Promise<unknown>;
-  isCertificateHashValid(hash: string): Promise<boolean>;
+  verifyCertificateHash(hash: string): Promise<{ certificateValid: boolean; certificate?: unknown }>;
   revokeCertificate(admin: IAdmin, id: string, revocationReason: string | undefined, context: IAuditContext): Promise<void>;
   getCertificatesForAdmin(admin: IAdmin): Promise<unknown[]>;
   getCertificateById(id: string, viewer: ICertificateViewer): Promise<unknown>;
@@ -246,17 +246,18 @@ export class CertificateService implements ICertificateService {
   }
 
   // Recomputes the hash so a certificate whose details were tampered with fails verification
-  public async isCertificateHashValid(hash: string): Promise<boolean> {
-    const certificate = await this.certificateRepository.findByHashWithDetails(hash);
-    if (!certificate) throw new NotFoundError("Certificate not found or invalid");
+  public async verifyCertificateHash(hash: string): Promise<{ certificateValid: boolean; certificate?: unknown }> {
+    const certificate = await this.certificateRepository.findByHashForVerification(hash, reviewerFieldsFor());
+    if (!certificate?.application) throw new NotFoundError("Certificate not found or invalid");
 
     const expected = this.cryptoService.generateCertificateHash({
       certificateRef: certificate.certificateRef,
-      applicationId: (certificate.application as any)._id.toString(),
-      userId: (certificate.user as any)._id.toString(),
+      applicationId: certificate.application._id.toString(),
+      userId: certificate.user.toString(),
     });
+    if (expected !== hash) return { certificateValid: false };
 
-    return expected === hash;
+    return { certificateValid: true, certificate };
   }
 
   public async revokeCertificate(

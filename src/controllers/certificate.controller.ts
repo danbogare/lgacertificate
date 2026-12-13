@@ -42,14 +42,10 @@ export class CertificateController implements ICertificateController {
   };
 
   public verifyCertificateHash = async (req: Request, res: Response): Promise<void> => {
-    const isValid = await this.certificateService.isCertificateHashValid(req.params.hash as string);
+    const result = await this.certificateService.verifyCertificateHash(req.params.hash as string);
+    const message = result.certificateValid ? "Certificate verified" : "Certificate not found or invalid";
 
-    if (!isValid) {
-      successResponse(res, "Certificate not found or invalid", { certificateValid: false });
-      return;
-    }
-
-    successResponse(res, "Certificate verified", { certificateValid: true });
+    successResponse(res, message, result);
   };
 
   public getCertificateByApplicationId = async (req: Request, res: Response): Promise<void> => {

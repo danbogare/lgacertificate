@@ -6,6 +6,9 @@ import { IApplication } from "../models/application.model";
 const APPLICATION_PUBLIC_FIELDS =
   "-pendingPaymentLink -passportPublicId -pendingApprovalRejectionDate";
 
+const CERTIFICATE_PUBLIC_FIELDS =
+  "-verificationCode -verificationCodeUses -emailOfVerification -isVerificationCodeGenerated -isVerificationPaymentPending -pendingPaymentLink";
+
 // The application with the official who approved it, plus the official who revoked the certificate
 const withReviewers = (reviewerFields: string) => [
   {
@@ -25,7 +28,7 @@ export interface ICertificateRepository {
   findByUserAndApplication(userId: unknown, applicationId: string): Promise<ICertificate | null>;
   findByRef(certificateRef: string): Promise<ICertificate | null>;
   findByRefWithDetails(certificateRef: string): Promise<ICertificate | null>;
-  findByHashWithDetails(certificateHash: string): Promise<ICertificate | null>;
+  findByHashForVerification(certificateHash: string, reviewerFields: string): Promise<any | null>;
   findByUser(userId: unknown, reviewerFields: string): Promise<unknown[]>;
   findByApplicationForUser(applicationId: string, userId: unknown, reviewerFields: string): Promise<unknown | null>;
   findByApplications(applicationIds: Types.ObjectId[], reviewerFields: string): Promise<unknown[]>;
@@ -70,8 +73,14 @@ export class CertificateRepository implements ICertificateRepository {
       .exec();
   }
 
-  public async findByHashWithDetails(certificateHash: string): Promise<ICertificate | null> {
-    return await this.certificateModel.findOne({ certificateHash }).populate("application").populate("user").exec();
+  // Public lookup, so the verification code and payment state are left out
+  public async findByHashForVerification(certificateHash: string, reviewerFields: string): Promise<any | null> {
+    return await this.certificateModel
+      .findOne({ certificateHash })
+      .select(CERTIFICATE_PUBLIC_FIELDS)
+      .populate(withReviewers(reviewerFields))
+      .lean()
+      .exec();
   }
 
   public async findByUser(userId: unknown, reviewerFields: string): Promise<unknown[]> {
