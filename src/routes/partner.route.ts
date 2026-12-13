@@ -25,7 +25,7 @@ export class PartnerRouter {
     this.router.post(
       "/webhook",
       this.requestDumpMiddleware.recordInbound(RequestProvider.PARTNER),
-      this.webhookMiddleware.allowPartnerIps,
+      // this.webhookMiddleware.allowPartnerIps,
       this.webhookMiddleware.verifyPartnerSignature,
       asyncHandler(this.partnerController.handleWebhookEvent)
     );

@@ -69,12 +69,14 @@ export class WebhookService implements IWebhookService {
 
   // A transfer is matched to its transaction by the dynamic account number (stored as paymentRef) and account name.
   public async processPartnerEvent(payload: any): Promise<void> {
+    console.log("WEBHOOK EVENT RECEIVED:", JSON.stringify(payload, null, 2));
     if (payload.eventType !== "INFLOW_PAYMENT_SUCCESS") {
       console.log(`Unhandled eventType: ${payload.eventType}`);
       return;
     }
 
     const data = payload.data;
+    console.log("PARTNER EVENT DATA:", JSON.stringify(data, null, 2));
     if (!data) throw new Error("Missing payload data");
     if (!data.referenceID) throw new Error("Missing payment reference");
     if (!data.beneficiaryAccountName) throw new Error("Missing beneficiary account name");
