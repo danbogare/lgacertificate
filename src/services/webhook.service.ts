@@ -69,14 +69,29 @@ export class WebhookService implements IWebhookService {
 
   // A transfer is matched to its transaction by the dynamic account number (stored as paymentRef) and account name.
   public async processPartnerEvent(payload: any): Promise<void> {
-    console.log("WEBHOOK EVENT RECEIVED:", JSON.stringify(payload, null, 2));
+    const data = payload?.data;
+    console.log(
+      "[partner-webhook] event",
+      JSON.stringify({
+        eventType: payload?.eventType,
+        status: payload?.status,
+        payloadKeys: Object.keys(payload ?? {}),
+        dataKeys: Object.keys(data ?? {}),
+        referenceID: data?.referenceID,
+        referenceId: data?.referenceId,
+        sessionId: data?.sessionId,
+        amount: data?.amount,
+        beneficiaryAccountNumber: data?.beneficiaryAccountNumber,
+        beneficiaryAccountName: data?.beneficiaryAccountName,
+        transactionDate: data?.transactionDate,
+      })
+    );
+
     if (payload.eventType !== "INFLOW_PAYMENT_SUCCESS") {
       console.log(`Unhandled eventType: ${payload.eventType}`);
       return;
     }
 
-    const data = payload.data;
-    console.log("PARTNER EVENT DATA:", JSON.stringify(data, null, 2));
     if (!data) throw new Error("Missing payload data");
     if (!data.referenceID) throw new Error("Missing payment reference");
     if (!data.beneficiaryAccountName) throw new Error("Missing beneficiary account name");
@@ -93,6 +108,17 @@ export class WebhookService implements IWebhookService {
       );
       return;
     }
+    console.log(
+      "[partner-webhook] matched transaction",
+      JSON.stringify({
+        id: transaction._id,
+        status: transaction.status,
+        amount: transaction.amount,
+        paymentRef: transaction.paymentRef,
+        accountName: transaction.accountName,
+        transactionType: transaction.transactionType,
+      })
+    );
 
     // Throwing makes the partner retry later; the transaction stays open so a retry can still settle it
     if (!(await this.isConfirmedByPartner(data))) {
@@ -148,13 +174,25 @@ export class WebhookService implements IWebhookService {
 
     for (const transactionId of candidateIds) {
       const response = await this.partnerPaymentService.requery(transactionId);
+      console.log("[partner-webhook] requery", JSON.stringify({ transactionId, response }));
       const record = response?.success ? response.data : undefined;
       if (!record) continue;
 
-      return (
+      const confirmed =
         String(record.status).toUpperCase() === "SUCCESSFUL" &&
-        String(record.receiverDetails?.accountNumber ?? "").trim() === accountNumber
+        String(record.receiverDetails?.accountNumber ?? "").trim() === accountNumber;
+      console.log(
+        "[partner-webhook] requery decision",
+        JSON.stringify({
+          transactionId,
+          confirmed,
+          recordStatus: record.status,
+          receiverAccountNumber: record.receiverDetails?.accountNumber,
+          expectedAccountNumber: accountNumber,
+          recordAmount: record.amount,
+        })
       );
+      return confirmed;
     }
     return false;
   }
