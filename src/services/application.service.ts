@@ -26,7 +26,7 @@ import {
   ICreateApplicationPayload,
 } from "../interfaces/application.interface";
 import { CheckoutMethod } from "../interfaces/payment.interface";
-import { BadRequestError, NotFoundError } from "../errors/error";
+import { BadRequestError, ConflictError, NotFoundError } from "../errors/error";
 import { APPLICATION_LGA, HOME_STATE } from "../utils/states";
 import { getLgaCode } from "../utils/lga-codes";
 import { issuingLga, reviewerFieldsFor } from "../utils/admin-scope";
@@ -114,6 +114,12 @@ export class ApplicationService implements IApplicationService {
 
   // Saved unpaid first, so the applicant can leave and pay later without filling the form again
   public async createApplication(user: IUser, payload: ICreateApplicationPayload, uploads: IApplicationUploads) {
+    // One application per account; a parent applying for a child must open an account for the child.
+    // A rejected application is fixed and resubmitted through updateApplication instead.
+    if (await this.applicationRepository.count({ user: user._id })) {
+      throw new ConflictError("You already have an application. Each account can only submit one application");
+    }
+
     const validated = await this.validateNewApplication(payload, uploads);
     const passport = await this.storageService.upload(validated.passportFile.buffer, "applications", "image");
     const communityHeadDocument = uploads.communityHeadDocument
